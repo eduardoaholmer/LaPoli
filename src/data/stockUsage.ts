@@ -1,5 +1,6 @@
 import { calculatePercentUsed, updatePurchaseStatus } from '../calculations';
-import { groupMaterials, planMovement, type LotMovement } from '../calculations/materials';
+import { groupMaterials, type LotMovement } from '../calculations/materials';
+import { planUsage } from '../calculations/yarn';
 import { generateId, type OrderStatus, type Purchase, type StockMovement } from '../types';
 import { purchaseService } from './services';
 
@@ -33,7 +34,8 @@ export interface UsedLine {
 }
 
 /**
- * Tira do estoque o material de uma peça pronta, das compras mais antigas para as mais novas.
+ * Tira do estoque o material de uma peça pronta, das compras mais antigas para as mais novas. Fio sai de
+ * um lote só quando algum lote tem o suficiente (a peça não fica com dois tons).
  * Só mexe nas compras; quem chama grava `stockUsedAt` no pedido junto com a mudança de etapa.
  */
 export const consumeOrderMaterials = async (
@@ -49,7 +51,7 @@ export const consumeOrderMaterials = async (
     if (!group) continue;
     // material com várias cores: sai da cor escolhida no acerto
     const variant = group.variants.length > 1 && line.colorKey !== undefined ? group.variants.find(v => v.key === line.colorKey) : undefined;
-    const plan = planMovement(variant ?? group, line.quantity);
+    const { plan } = planUsage({ purchases: (variant ?? group).purchases, type: group.type }, line.quantity);
     await applyLotMovements(plan, { type: 'uso', orderId, note: `Pedido de ${clientName}` });
     const used = plan.reduce((sum, m) => sum + m.quantity, 0);
     result.push({ material: variant ? `${group.name} (${variant.name})` : group.name, unit: group.unit, used, short: Math.max(0, line.quantity - used) });

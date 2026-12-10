@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowDownLeft, Copy, MoreHorizontal, Package, PackageX, Plus, RefreshCw, Search, ShoppingBag, ShoppingCart, TrendingDown, Check } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, Copy, MoreHorizontal, Package, PackageX, Plus, RefreshCw, Search, ShoppingBag, ShoppingCart, TrendingDown, Check, Layers } from 'lucide-react';
 import { orderService, productService, purchaseService, settingsService } from '../data/services';
 import type { Order, Product, Purchase, Settings } from '../types';
 import { formatCurrency, formatDate } from '../calculations';
+import { groupSpec, isYarn, leftovers, lotsOf, productsFromLeftovers } from '../calculations/yarn';
 import { buildShoppingList, reservedByOrders, formatQuantity, formatUnitCost, groupMaterials, materialKey, needsRestock, packageEquivalent, pluralize, unitShort, type MaterialGroup } from '../calculations/materials';
 import { Badge } from '../components/Badge';
 import { Button } from '../components/Button';
@@ -24,7 +25,7 @@ import { barTone, stockPercent } from './stockHelpers';
 import { ColorSwatch } from '../components/ColorSwatch';
 import { VariantChips } from '../components/VariantChips';
 
-type Tab = 'materiais' | 'compras' | 'historico';
+type Tab = 'materiais' | 'compras' | 'sobras' | 'historico';
 type StockSort = 'atencao' | 'nome' | 'quantidade' | 'tipo' | 'valor';
 
 export const StockLevelBadge: React.FC<{ level: MaterialGroup['level'] }> = ({ level }) =>
@@ -88,6 +89,8 @@ export const StockScreen: React.FC = () => {
   const groups = useMemo(() => groupMaterials(purchases), [purchases]);
   const shopping = useMemo(() => buildShoppingList(groups, products, orders), [groups, products, orders]);
   const reserved = useMemo(() => reservedByOrders(products, orders), [products, orders]);
+  const left = useMemo(() => leftovers(groups, reserved), [groups, reserved]);
+  const fromLeftovers = useMemo(() => productsFromLeftovers(products, groups, left), [products, groups, left]);
   const openCount = (key: string) => { setMovementKey(key); setMovement('ajuste'); };
   const openBuy = (key: string) => { setBuyKey(key); setShowForm(true); };
   const closeForm = () => { setShowForm(false); setBuyKey(undefined); };
@@ -106,7 +109,7 @@ export const StockScreen: React.FC = () => {
 
   const copyShopping = async () => {
     const text = shopping
-      .map(i => `• ${i.group.name}${i.variant ? ` (${i.variant.name})` : ''}: ${i.packages !== null ? `${i.packages} ${pluralize(i.group.packageName ?? 'embalagem', i.packages)} de ${i.group.packageSize} ${unitShort(i.group.unit)}` : formatQuantity(i.buyQuantity, i.group.unit)}`)
+      .map(i => `• ${i.group.name}${i.variant ? ` (${i.variant.name})` : ''}: ${i.packages !== null ? `${i.packages} ${pluralize(i.group.packageName ?? 'embalagem', i.packages)} de ${i.group.packageSize} ${unitShort(i.group.unit)}` : formatQuantity(i.buyQuantity, i.group.unit)}${isYarn(i.group) && (i.packages ?? 0) > 1 ? ' (todos do mesmo lote)' : ''}`)
       .join('\n');
     try {
       await navigator.clipboard.writeText(text);
@@ -237,6 +240,7 @@ export const StockScreen: React.FC = () => {
           tabs={[
             { value: 'materiais', label: 'Materiais', count: groups.length },
             { value: 'compras', label: 'Lista de compras', count: shopping.length },
+            { value: 'sobras', label: 'Sobras', count: left.length },
             { value: 'historico', label: 'Histórico' }
           ]}
         />
@@ -377,6 +381,16 @@ export const StockScreen: React.FC = () => {
                           ? `Pedidos confirmados precisam de ${formatQuantity(i.need, i.group.unit, i.group.packageName, i.group.packageSize)} e você tem ${formatQuantity(i.group.remaining, i.group.unit, i.group.packageName, i.group.packageSize)}`
                           : `Abaixo do mínimo de ${formatQuantity(i.group.minStock, i.group.unit, i.group.packageName, i.group.packageSize)}`}
                       </div>
+                      {isYarn(i.group) && (() => {
+                        const codes = lotsOf((i.variant ?? i.group).purchases).map(l => l.code).filter(Boolean);
+                        if ((i.packages ?? 0) < 2 && !codes.length) return null;
+                        return (
+                          <div className="small muted mt-8">
+                            <Layers size={13} style={{ verticalAlign: -2 }} /> {(i.packages ?? 0) > 1 ? 'Peça todos do mesmo lote (banho), para não mudar o tom. ' : ''}
+                            {codes.length ? `Seu estoque é do lote ${codes.join(', ')}: se achar o mesmo, melhor; senão, use o novo em peças inteiras.` : ''}
+                          </div>
+                        );
+                      })()}
                       {i.need > i.group.remaining && (
                         <div className="small mt-8">
                           <Badge variant="warning">Faltam {formatQuantity(i.need - i.group.remaining, i.group.unit, i.group.packageName, i.group.packageSize)} para os pedidos</Badge>
@@ -404,6 +418,63 @@ export const StockScreen: React.FC = () => {
               <Button icon={<ShoppingCart size={18} />} onClick={() => setShowForm(true)}>Registrar compra</Button>
             </div>
           </>
+        ))}
+
+      {tab === 'sobras' &&
+        (left.length === 0 ? (
+          <EmptyState icon={<EmptyBoxIllustration size={112} />} title="Nenhuma sobra de fio" description="Aqui aparecem os fios com menos de um novelo livre, e o que dá para fazer com eles." />
+        ) : (
+          <div className="grid g-main-side">
+            <div className="card pad-0">
+              <div className="card-head" style={{ padding: '20px 24px 0' }}>
+                <h2>Sobras de fio</h2>
+                <span className="hint">menos de um novelo livre</span>
+              </div>
+              <div className="rows">
+                {left.map(l => (
+                  <Link className="li click" key={`${l.group.key}|${l.variant?.key ?? ''}`} to={`/stock/${encodeURIComponent(l.group.key)}`} style={{ padding: '14px 24px', margin: 0, borderRadius: 0 }}>
+                    <ColorSwatch name={l.variant?.name ?? l.group.color} hex={l.variant?.hex ?? l.group.colorHex} size="lg" />
+                    <div className="grow">
+                      <div className="t">{l.group.name}{l.variant ? ` · ${l.variant.name}` : ''}</div>
+                      <div className="s">
+                        {formatQuantity(l.free, l.group.unit)}
+                        {l.meters !== undefined && ` ≈ ${Math.round(l.meters).toLocaleString('pt-BR')} m`}
+                        {groupSpec(l.group)?.fiber && ` · ${groupSpec(l.group)?.fiber}`}
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+            <div className="card">
+              <div className="card-head">
+                <h2>Dá para fazer com as sobras</h2>
+              </div>
+              {fromLeftovers.length === 0 ? (
+                <p className="small muted">
+                  Nenhum produto cabe só nas sobras.
+                  {left.some(l => l.meters === undefined) && ' Anote peso e metragem do novelo nas compras para o app também sugerir fios de espessura parecida.'}
+                </p>
+              ) : (
+                <ul className="plan-list">
+                  {fromLeftovers.map(f => (
+                    <li key={f.product.id}>
+                      <Link to={`/products/${f.product.id}`}><b>{f.product.name}</b></Link>
+                      <ul className="plain-list small muted">
+                        {f.uses.map(u => (
+                          <li key={u.material}>
+                            {formatQuantity(u.need, u.unit)} de {u.from}
+                            {u.swap ? ` (no lugar de ${u.material}, espessura parecida)` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="small muted mt-16">Conta só os fios da receita; enchimento, olhos e outros materiais não entram.</p>
+            </div>
+          </div>
         ))}
 
       {tab === 'historico' && (

@@ -38,7 +38,10 @@ const snapshot = async () => ({
 });
 
 beforeEach(async () => {
-  await Promise.all([db.products.clear(), db.purchases.clear(), db.orders.clear(), db.settings.clear(), db.transactions.clear()]);
+  await Promise.all([
+    db.products.clear(), db.purchases.clear(), db.orders.clear(), db.settings.clear(), db.transactions.clear(),
+    db.inspirations.clear(), db.inspirationFiles.clear()
+  ]);
   await db.products.add(product('antigo', 'Leão'));
   await db.orders.add(order());
   await db.settings.add({ id: SETTINGS_ID, hourlyRate: 30 } as Settings);
@@ -66,12 +69,37 @@ describe('restaurar backup', () => {
     expect(await snapshot()).toEqual(before);
   });
 
-  it('a troca acontece numa única transação com as cinco tabelas', async () => {
+  it('a troca acontece numa única transação com todas as tabelas', async () => {
     const spy = vi.spyOn(db, 'transaction');
     await backupService.importData(JSON.stringify(backup()));
     const rw = spy.mock.calls.filter(c => c[0] === 'rw');
     expect(rw).toHaveLength(1);
-    expect((rw[0][1] as unknown as { name: string }[]).map(t => t.name).sort()).toEqual(['orders', 'products', 'purchases', 'settings', 'transactions']);
+    expect((rw[0][1] as unknown as { name: string }[]).map(t => t.name).sort()).toEqual(['inspirationFiles', 'inspirations', 'orders', 'products', 'purchases', 'settings', 'transactions']);
+  });
+
+  it('backup 1.2 traz as referências; o vídeo de quem saiu do backup é apagado, o de quem ficou não', async () => {
+    const ref = (id: string) => ({ id, title: `Ref ${id}`, platform: 'tiktok', url: 'https://www.tiktok.com/@a/video/1', createdAt: new Date(), updatedAt: new Date() });
+    await db.inspirations.bulkAdd([ref('fica') as never, ref('sai') as never]);
+    await db.inspirationFiles.bulkAdd([
+      { id: 'fica', blob: new Blob(['a']), name: 'a.mp4', type: 'video/mp4' },
+      { id: 'sai', blob: new Blob(['b']), name: 'b.mp4', type: 'video/mp4' }
+    ]);
+    await backupService.importData(JSON.stringify({ ...backup(), version: '1.2', inspirations: [ref('fica'), ref('nova')] }));
+    expect((await db.inspirations.toArray()).map(r => r.id).sort()).toEqual(['fica', 'nova']);
+    expect((await db.inspirationFiles.toArray()).map(f => f.id)).toEqual(['fica']);
+  });
+
+  it('backup antigo (sem referências) não apaga as referências deste aparelho', async () => {
+    await db.inspirations.add({ id: 'r1', title: 'Ref', platform: 'instagram', createdAt: new Date(), updatedAt: new Date() });
+    await backupService.importData(JSON.stringify(backup()));
+    expect(await db.inspirations.count()).toBe(1);
+  });
+
+  it('o backup exportado é 1.2 e leva as referências', async () => {
+    await db.inspirations.add({ id: 'r1', title: 'Ref', platform: 'instagram', createdAt: new Date(), updatedAt: new Date() });
+    const data = JSON.parse(await backupService.exportData());
+    expect(data.version).toBe('1.2');
+    expect(data.inspirations.map((r: { id: string }) => r.id)).toEqual(['r1']);
   });
 });
 
@@ -85,7 +113,8 @@ describe('validação de cada registro', () => {
     ['lançamento com valor em texto', { transactions: [{ ...manual('t1', 10), amount: '10' }] }, /1º lançamento.*valor/],
     ['registro sem id', { orders: [order({ id: '' })] }, /1º pedido não tem identificação/],
     ['ids repetidos', { transactions: [manual('t1', 10), manual('t1', 20)] }, /2º lançamento repete/],
-    ['registro que não é objeto', { products: ['Leão'] }, /1º produto está danificado/]
+    ['registro que não é objeto', { products: ['Leão'] }, /1º produto está danificado/],
+    ['referência de rede desconhecida', { version: '1.2', inspirations: [{ id: 'r1', title: 'x', platform: 'orkut', createdAt: new Date() }] }, /1ª referência.*rede/]
   ];
 
   it.each(cases)('rejeita %s antes de apagar qualquer coisa', async (_name, over, message) => {

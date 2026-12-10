@@ -1,5 +1,5 @@
 import { db } from './db';
-import type { Product, Purchase, Order, Settings } from '../types';
+import type { Product, Purchase, Order, Settings, Reference } from '../types';
 import type { Transaction } from '../types/financial';
 import { generateId } from '../types';
 import { formatDate } from '../calculations';
@@ -317,24 +317,27 @@ export const settingsService = {
 
 export const backupService = {
   async exportData(): Promise<string> {
-    const [products, purchases, orders, settings, transactions] = await Promise.all([
+    const [products, purchases, orders, settings, transactions, inspirations] = await Promise.all([
       productService.getAll(),
       purchaseService.getAll(),
       orderService.getAll(),
       settingsService.get(),
-      transactionService.getAll()
+      transactionService.getAll(),
+      db.inspirations.toArray()
     ]);
 
     // sem os campos da sincronização: o backup vale para qualquer conta (ou para nenhuma)
     const clean = <T extends object>(rows: T[]) => rows.map(withoutCloudFields);
     const data = {
-      version: '1.1',
+      version: '1.2',
       exportDate: new Date().toISOString(),
       products: clean(products),
       purchases: clean(purchases),
       orders: clean(orders),
       settings: settings && withoutCloudFields(settings),
-      transactions: clean(transactions)
+      transactions: clean(transactions),
+      // referências sem o vídeo (o arquivo fica no aparelho)
+      inspirations: clean(inspirations)
     };
 
     return JSON.stringify(data, null, 2);
@@ -349,8 +352,8 @@ export const backupService = {
       return { valid: false, error: 'Arquivo inválido: versão não especificada' };
     }
 
-    if (data.version !== '1.0' && data.version !== '1.1') {
-      return { valid: false, error: `Versão incompatível: esperado 1.0 ou 1.1, recebido ${data.version}` };
+    if (!['1.0', '1.1', '1.2'].includes(data.version)) {
+      return { valid: false, error: `Versão incompatível: esperado 1.0, 1.1 ou 1.2, recebido ${data.version}` };
     }
 
     if (!Array.isArray(data.products)) {
@@ -367,6 +370,10 @@ export const backupService = {
 
     if (data.transactions !== undefined && !Array.isArray(data.transactions)) {
       return { valid: false, error: 'Arquivo inválido: lançamentos não é um array' };
+    }
+
+    if (data.inspirations !== undefined && !Array.isArray(data.inspirations)) {
+      return { valid: false, error: 'Arquivo inválido: referências não é um array' };
     }
 
     if (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) {
@@ -419,13 +426,15 @@ export const backupService = {
     const purchases: Purchase[] = clean(data.purchases);
     const orders: Order[] = clean(data.orders);
     const transactions: Transaction[] | undefined = Array.isArray(data.transactions) ? clean(data.transactions) : undefined;
+    // backup antigo, sem referências: as referências deste aparelho ficam como estão
+    const inspirations: Reference[] | undefined = Array.isArray(data.inspirations) ? clean(data.inspirations) : undefined;
     const settings: Settings = { ...withoutCloudFields(data.settings as Settings), id: SETTINGS_ID };
 
     // Criar backup automático antes de importar
     await this.createBackupBeforeImport();
 
     try {
-      await db.transaction('rw', [db.products, db.purchases, db.orders, db.settings, db.transactions], async () => {
+      await db.transaction('rw', [db.products, db.purchases, db.orders, db.settings, db.transactions, db.inspirations, db.inspirationFiles], async () => {
         await db.products.clear();
         await db.purchases.clear();
         await db.orders.clear();
@@ -443,6 +452,14 @@ export const backupService = {
           // Backup anterior ao módulo financeiro (1.0): regenera os lançamentos a partir dos pedidos e compras importados
           for (const order of orders) await syncOrderTransactions(order);
           for (const purchase of purchases) await syncPurchaseTransactions(purchase);
+        }
+
+        if (inspirations) {
+          await db.inspirations.clear();
+          await db.inspirations.bulkAdd(inspirations);
+          // vídeos de referências que não existem mais
+          const keep = new Set(inspirations.map(r => r.id));
+          await db.inspirationFiles.filter(f => !keep.has(f.id)).delete();
         }
       });
     } catch (error) {

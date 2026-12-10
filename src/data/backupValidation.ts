@@ -15,7 +15,7 @@ interface FieldRule {
 }
 
 interface TableRule {
-  key: 'products' | 'purchases' | 'orders' | 'transactions';
+  key: 'products' | 'purchases' | 'orders' | 'transactions' | 'inspirations';
   item: string; // "o 3º <item>"
   feminine?: boolean; // "a 3ª compra"
   fields: FieldRule[];
@@ -29,7 +29,8 @@ const TABLES: TableRule[] = [
       { key: 'name', label: 'nome', kind: 'text' },
       { key: 'materials', label: 'materiais', kind: 'list' },
       { key: 'suggestedPrice', label: 'preço sugerido', kind: 'number', optional: true },
-      { key: 'usualPrice', label: 'preço cobrado', kind: 'number', optional: true }
+      { key: 'usualPrice', label: 'preço cobrado', kind: 'number', optional: true },
+      { key: 'pattern', label: 'receita', kind: 'text', optional: true }
     ]
   },
   {
@@ -71,6 +72,18 @@ const TABLES: TableRule[] = [
       { key: 'amount', label: 'valor', kind: 'number' },
       { key: 'date', label: 'data', kind: 'date' },
       { key: 'paymentDate', label: 'data de pagamento', kind: 'date', optional: true }
+    ]
+  },
+  {
+    key: 'inspirations',
+    item: 'referência',
+    feminine: true,
+    fields: [
+      { key: 'title', label: 'título', kind: 'text' },
+      { key: 'platform', label: 'rede', kind: 'text', oneOf: ['instagram', 'tiktok', 'youtube', 'pinterest', 'ravelry', 'outro'] },
+      { key: 'url', label: 'link', kind: 'text', optional: true },
+      { key: 'text', label: 'legenda', kind: 'text', optional: true },
+      { key: 'createdAt', label: 'data', kind: 'date' }
     ]
   }
 ];

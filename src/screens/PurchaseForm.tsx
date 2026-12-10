@@ -5,6 +5,7 @@ import type { Purchase, Settings } from '../types';
 import { calculatePercentUsed, calculateUnitCost, dateInputValue, updatePurchaseStatus } from '../calculations';
 import { defaultMinStock, formatUnitCost, materialKey, packageEquivalent, unitShort, type MaterialGroup } from '../calculations/materials';
 import { findSimilarMaterial, fullMaterialName } from '../calculations/materialName';
+import { FIBERS, specText, yarnSpec } from '../calculations/yarn';
 import { Button } from '../components/Button';
 import { Checkbox, Input, Select, TextArea } from '../components/Input';
 import { Alert } from '../components/ui';
@@ -37,6 +38,11 @@ const fromLastPurchase = (last: Purchase): Partial<Purchase> => ({
   colorHex: last.colorHex,
   minStock: last.minStock,
   store: last.store ?? '',
+  // etiqueta do fio (o lote não: cada compra pode ser de um banho diferente)
+  fiber: last.fiber,
+  skeinGrams: last.skeinGrams,
+  skeinMeters: last.skeinMeters,
+  hookSize: last.hookSize,
   ...(last.packageSize ? { packageName: last.packageName ?? 'novelo', packageSize: last.packageSize } : {})
 });
 
@@ -161,6 +167,7 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = ({ purchase, settings, 
 
   const purchased = form.quantityPurchased || 0;
   const eq = packageEquivalent(purchased, form.packageName, form.packageSize);
+  const spec = yarnSpec({ skeinGrams: form.skeinGrams, skeinMeters: form.skeinMeters, packageSize: form.packageSize, unit: form.unit ?? 'gramas' });
   const unit = form.unit ?? 'gramas';
   const paid = (form.totalPaid ?? 0) > 0;
 
@@ -368,7 +375,7 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = ({ purchase, settings, 
           <summary>
             <span>
               <b>Mais detalhes</b> <span className="muted">(opcional)</span>
-              <span className="small muted" style={{ display: 'block' }}>Cor, estoque mínimo, data, parcelas, loja e observações</span>
+              <span className="small muted" style={{ display: 'block' }}>Cor, lote e etiqueta do fio, estoque mínimo, data, parcelas, loja e observações</span>
             </span>
             <ChevronDown size={20} className="chev" />
           </summary>
@@ -378,6 +385,20 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = ({ purchase, settings, 
               <span className="label">Cor exata <span className="opt">(opcional, aparece no estoque)</span></span>
               <ColorPicker name={form.color} hex={form.colorHex} onChange={apply} />
             </div>
+            {(form.type === 'fio' || form.type === 'linha') && (
+              <>
+                <Input label="Lote (banho)" optional value={form.lot ?? ''} onChange={e => apply({ lot: e.target.value })} help="Número do lote na etiqueta. Lotes diferentes podem ter tons diferentes." fullWidth />
+                <Input label="Fibra" optional list="fibras" value={form.fiber ?? ''} onChange={e => apply({ fiber: e.target.value })} placeholder="algodão, acrílico…" fullWidth />
+                <datalist id="fibras">
+                  {FIBERS.map(f => (
+                    <option key={f} value={f} />
+                  ))}
+                </datalist>
+                <Input label="Peso do novelo" optional type="number" min={0} step="any" inputMode="decimal" suffix="g" value={form.skeinGrams ?? (unitShort(unit) === 'g' && form.packageSize ? form.packageSize : '')} onChange={e => apply({ skeinGrams: parseFloat(e.target.value) || undefined })} fullWidth />
+                <Input label="Metragem do novelo" optional type="number" min={0} step="any" inputMode="decimal" suffix="m" value={form.skeinMeters ?? ''} onChange={e => apply({ skeinMeters: parseFloat(e.target.value) || undefined })} help={spec ? specText(spec) : 'Com peso e metragem, o app sugere trocas de fio e calcula sobras em metros.'} fullWidth />
+                <Input label="Agulha indicada" optional value={form.hookSize ?? ''} onChange={e => apply({ hookSize: e.target.value })} placeholder="3,5 mm" fullWidth />
+              </>
+            )}
             <Input
               label="Estoque mínimo"
               type="number"

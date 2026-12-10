@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Calculator, Calendar, Check, CheckCheck, Heart, History, Layers, MessageCircle, MoreHorizontal, Pencil, Plus, StickyNote, Trash2, Wallet, XCircle, FileText } from 'lucide-react';
+import { ArrowRight, Calculator, Calendar, Check, CheckCheck, Heart, History, Layers, MessageCircle, MoreHorizontal, Pencil, Play, Plus, ScrollText, StickyNote, Trash2, Wallet, XCircle, FileText } from 'lucide-react';
 import { orderService, productService, purchaseService, settingsService } from '../data/services';
 import type { ChecklistItem, Order, Product, Purchase, Settings } from '../types';
 import { generateId } from '../types';
@@ -214,6 +214,19 @@ export const OrderDetailScreen: React.FC = () => {
             </div>
             {product && (
               <div className="row-wrap mt-16">
+                {product.pattern?.trim() ? (
+                  isOpenOrder(order) && (
+                    <Link className="btn btn-primary btn-sm" to={`/croche/pedido/${order.id}`}>
+                      <Play size={16} />
+                      {order.progress ? 'Continuar no modo crochê' : 'Modo crochê'}
+                    </Link>
+                  )
+                ) : (
+                  <Link className="link-btn" to={`/products/${product.id}/receita`}>
+                    <ScrollText size={16} />
+                    Adicionar a receita
+                  </Link>
+                )}
                 <Link className="link-btn" to={`/products/${product.id}`}>
                   <Calculator size={16} />
                   Ver precificação da peça
