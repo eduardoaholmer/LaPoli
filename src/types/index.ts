@@ -146,6 +146,8 @@ export interface Order {
   log?: OrderLogEntry[]; // anotações feitas durante a produção (material, horas, gastos, notas)
   timerStartedAt?: Date; // cronômetro de horas ligado desde
   settlement?: OrderSettlement; // acerto dos números quando a peça ficou pronta
+  refundAmount?: number; // valor devolvido à cliente (pedido cancelado depois de receber): vira um estorno no caixa
+  refundDate?: Date;
   createdAt: Date;
   updatedAt: Date;
   isExample?: boolean;

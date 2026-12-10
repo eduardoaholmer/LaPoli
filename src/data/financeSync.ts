@@ -67,9 +67,10 @@ export async function syncOrderTransactions(order: Order): Promise<void> {
         ]
       : [];
 
+  // Cancelar tira só a cobrança em aberto: o que já foi recebido continua no caixa (devolução é um estorno à parte)
   const balance = order.agreedPrice - order.signalAmount;
   const saldo: Draft[] =
-    order.status !== 'Cancelado' && balance > 0
+    balance > 0 && (order.status !== 'Cancelado' || order.finalPaymentDate)
       ? [
           {
             type: 'receita',
@@ -85,8 +86,27 @@ export async function syncOrderTransactions(order: Order): Promise<void> {
         ]
       : [];
 
+  // dinheiro devolvido à cliente: saída separada, que não apaga o recebimento
+  const estorno: Draft[] =
+    (order.refundAmount ?? 0) > 0
+      ? [
+          {
+            type: 'despesa',
+            description: `Estorno a ${order.clientName}`,
+            amount: order.refundAmount as number,
+            category: 'Estornos',
+            date: order.refundDate ?? order.updatedAt ?? order.date,
+            paymentDate: order.refundDate ?? order.updatedAt ?? order.date,
+            account: order.paymentMethod || 'Pix',
+            origin: 'pedido_estorno',
+            originId: order.id
+          }
+        ]
+      : [];
+
   await upsertAutoTransactions(order.id, 'pedido_sinal', sinal, true);
   await upsertAutoTransactions(order.id, 'pedido_saldo', saldo, true);
+  await upsertAutoTransactions(order.id, 'pedido_estorno', estorno, true);
 }
 
 /**

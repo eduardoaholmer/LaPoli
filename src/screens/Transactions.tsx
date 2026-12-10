@@ -4,7 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Check, ExternalLink, Search } from 'lucide
 import { purchaseService, transactionService } from '../data/services';
 import type { Purchase } from '../types';
 import type { Transaction, TransactionType } from '../types/financial';
-import { transactionStatus } from '../types/financial';
+import { isOrderOrigin, transactionStatus } from '../types/financial';
 import { formatCurrency, formatDate } from '../calculations';
 import { Button } from '../components/Button';
 import { Input, Select } from '../components/Input';
@@ -126,7 +126,7 @@ export const TransactionsScreen: React.FC = () => {
   }, []);
 
   const originLink = (t: Transaction): string | null => {
-    if (t.origin === 'pedido_sinal' || t.origin === 'pedido_saldo') return `/orders/${t.originId}`;
+    if (isOrderOrigin(t.origin)) return `/orders/${t.originId}`;
     if (t.origin === 'compra') return `/stock/${encodeURIComponent(purchases.find(p => p.id === t.originId)?.material ?? '')}`;
     return null;
   };

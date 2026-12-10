@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from './db';
 import { backupService, purchaseService } from './services';
 import { syncOrderTransactions } from './financeSync';
-import { registerPayment } from './orderActions';
+import { cancelOrder, registerPayment } from './orderActions';
+import { calculateCashFlow } from '../calculations/finance';
+import { orderPending, orderReceived } from '../calculations/orders';
 import type { Order, Purchase, Settings } from '../types';
 
 const purchase = (over: Partial<Purchase> = {}): Purchase =>
@@ -181,5 +183,86 @@ describe('baixa de pedido (A receber)', () => {
     const all = await db.transactions.toArray();
     expect(all).toHaveLength(2);
     expect(all.every(t => !!t.paymentDate)).toBe(true);
+  });
+});
+
+const cashIn = async () =>
+  calculateCashFlow(await db.transactions.toArray(), { openingCash: 0 } as Settings, { start: new Date(2000, 0, 1), end: new Date(2100, 0, 1), label: '' });
+
+describe('cancelar pedido não apaga dinheiro já recebido', () => {
+  it('sinal e saldo recebidos continuam no caixa depois do cancelamento', async () => {
+    const o = order({ agreedPrice: 100, signalAmount: 30 });
+    await db.orders.add(o);
+    await syncOrderTransactions(o);
+    await registerPayment((await db.orders.get('o1')) as Order, 'tudo');
+    expect((await cashIn()).inflow).toBe(100);
+
+    await cancelOrder((await db.orders.get('o1')) as Order);
+    expect((await cashIn()).inflow).toBe(100);
+    expect((await db.transactions.toArray()).map(t => t.origin).sort()).toEqual(['pedido_saldo', 'pedido_sinal']);
+  });
+
+  it('só as cobranças em aberto saem: sinal recebido fica, saldo pendente some', async () => {
+    const o = order({ agreedPrice: 100, signalAmount: 30 });
+    await db.orders.add(o);
+    await syncOrderTransactions(o);
+    await registerPayment((await db.orders.get('o1')) as Order, 'sinal');
+
+    await cancelOrder((await db.orders.get('o1')) as Order);
+    const all = await db.transactions.toArray();
+    expect(all.map(t => t.origin)).toEqual(['pedido_sinal']);
+    expect((await cashIn()).inflow).toBe(30);
+  });
+
+  it('devolução à cliente vira um estorno separado, sem mexer no recebimento', async () => {
+    const o = order({ agreedPrice: 100, signalAmount: 30 });
+    await db.orders.add(o);
+    await syncOrderTransactions(o);
+    await registerPayment((await db.orders.get('o1')) as Order, 'sinal');
+
+    await cancelOrder((await db.orders.get('o1')) as Order, 500); // não devolve mais do que recebeu
+    const estorno = (await db.transactions.toArray()).find(t => t.origin === 'pedido_estorno');
+    expect(estorno).toMatchObject({ type: 'despesa', amount: 30, category: 'Estornos', originId: 'o1' });
+    expect(estorno?.paymentDate).toBeTruthy();
+    const cash = await cashIn();
+    expect(cash.inflow).toBe(30);
+    expect(cash.outflow).toBe(30);
+    expect((await db.orders.get('o1'))?.refundAmount).toBe(30);
+  });
+});
+
+describe('baixa de uma parcela não quita a outra', () => {
+  const setup = async () => {
+    const o = order({ agreedPrice: 100, signalAmount: 30, paymentStatus: 'pendente' });
+    await db.orders.add(o);
+    await syncOrderTransactions(o);
+  };
+
+  it('receber o saldo de R$ 70 com o sinal de R$ 30 pendente põe só R$ 70 no caixa', async () => {
+    await setup();
+    await registerPayment((await db.orders.get('o1')) as Order, 'saldo');
+
+    const saved = (await db.orders.get('o1')) as Order;
+    expect(saved.signalPaymentDate).toBeUndefined();
+    expect(saved.finalPaymentDate).toBeTruthy();
+    expect(saved.paymentStatus).toBe('pendente'); // o sinal continua pendente
+    expect(orderReceived(saved)).toBe(70);
+    expect(orderPending(saved)).toBe(30);
+    expect((await cashIn()).inflow).toBe(70);
+
+    // depois o sinal chega: aí sim o pedido fica pago
+    await registerPayment(saved, 'sinal');
+    const paid = (await db.orders.get('o1')) as Order;
+    expect(paid.paymentStatus).toBe('pago');
+    expect((await cashIn()).inflow).toBe(100);
+  });
+
+  it('quitar o pedido inteiro recebe sinal e saldo, R$ 100', async () => {
+    await setup();
+    await registerPayment((await db.orders.get('o1')) as Order, 'tudo');
+    const saved = (await db.orders.get('o1')) as Order;
+    expect(saved.paymentStatus).toBe('pago');
+    expect((await cashIn()).inflow).toBe(100);
+    expect(saved.history?.at(-1)?.text).toMatch(/Pagamento de R\$\s?100,00 recebido/);
   });
 });

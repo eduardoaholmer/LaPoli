@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Order, OrderStatus, Product, Purchase, Settings } from '../types';
 import { formatCurrency } from '../calculations';
-import { estimateOrderProfit, missingMaterialsForOrder, nextStatus, orderPending } from '../calculations/orders';
+import { estimateOrderProfit, missingMaterialsForOrder, nextStatus, orderPending, paymentParts } from '../calculations/orders';
 import { formatQuantity, groupMaterials, materialKey, reservedByOrders, unitShort } from '../calculations/materials';
 import { computeSettlement, logTotals, settlementLines, type SettlementLine } from '../calculations/settlement';
 import { appendHistory, changeOrderStatus, registerPayment } from '../data/orderActions';
@@ -196,7 +196,7 @@ export const useOrderFlow = (
         ) : pending.type === 'delivery' ? (
           <>
             <Button variant="secondary" onClick={async () => { const o = pending.order; close(); await apply(o, undefined, 'Entregue'); }}>Entregar, saldo continua pendente</Button>
-            <Button onClick={async () => { const o = pending.order; close(); await apply(o, () => registerPayment(o, 'saldo'), 'Entregue'); }}>Entregar e receber saldo</Button>
+            <Button onClick={async () => { const o = pending.order; close(); await apply(o, () => registerPayment(o, 'tudo'), 'Entregue'); }}>Entregar e receber {formatCurrency(orderPending(pending.order))}</Button>
           </>
         ) : (
           <>
@@ -213,7 +213,7 @@ export const useOrderFlow = (
       )}
       {pending.type === 'delivery' && (
         <p className="muted" style={{ lineHeight: 1.7 }}>
-          Ainda há <b>{formatCurrency(orderPending(pending.order))}</b> a receber. Se receber agora, o saldo entra no caixa hoje e a venda passa a contar no faturamento.
+          Ainda há <b>{formatCurrency(orderPending(pending.order))}</b> a receber{paymentParts(pending.order).signalPaid ? '' : ', contando o sinal'}. Se receber agora, esse valor entra no caixa hoje e a venda passa a contar no faturamento.
         </p>
       )}
       {pending.type === 'finish' && (() => {

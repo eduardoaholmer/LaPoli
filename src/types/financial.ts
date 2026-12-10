@@ -1,5 +1,9 @@
 export type TransactionType = 'receita' | 'despesa';
-export type TransactionOrigin = 'manual' | 'pedido_sinal' | 'pedido_saldo' | 'compra';
+export type TransactionOrigin = 'manual' | 'pedido_sinal' | 'pedido_saldo' | 'pedido_estorno' | 'compra';
+
+/** Lançamentos gerados a partir de um pedido (sinal, saldo e devolução). */
+export const isOrderOrigin = (origin: TransactionOrigin): boolean =>
+  origin === 'pedido_sinal' || origin === 'pedido_saldo' || origin === 'pedido_estorno';
 export type TransactionStatus = 'previsto' | 'realizado' | 'atrasado';
 
 export interface Transaction {

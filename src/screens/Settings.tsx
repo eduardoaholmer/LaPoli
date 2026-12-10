@@ -137,7 +137,7 @@ export const SettingsScreen: React.FC = () => {
     if (!preview) return;
     setImporting(true);
     try {
-      // importData já baixa um backup de segurança antes de substituir (e restaura se algo falhar)
+      // importData já baixa um backup de segurança antes de substituir; se algo falhar, nada é alterado
       await backupService.importData(preview.text);
       window.location.reload();
     } catch (error) {

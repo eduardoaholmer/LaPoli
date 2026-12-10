@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Info, MessageCircle, WifiOff } from 'lucide-react';
 import type { Order } from '../types';
 import { dateInputValue, formatCurrency } from '../calculations';
-import { registerPayment, type PaymentKind } from '../data/orderActions';
+import { registerPayment } from '../data/orderActions';
+import { paymentParts } from '../calculations/orders';
 import { Button } from '../components/Button';
 import { Input, Select, TextArea } from '../components/Input';
 import { Modal } from '../components/Modal';
@@ -77,19 +78,20 @@ export const PaymentModal: React.FC<{
   onClose: () => void;
   onDone: () => void;
 }> = ({ order, paymentMethods, onClose, onDone }) => {
-  const [kind, setKind] = useState<PaymentKind>('sinal');
+  const [kind, setKind] = useState<'sinal' | 'saldo'>('sinal');
   const [method, setMethod] = useState('');
 
   useEffect(() => {
     if (!order) return;
-    setKind(order.paymentStatus === 'pendente' ? 'sinal' : 'saldo');
+    setKind(paymentParts(order).signalPaid ? 'saldo' : 'sinal');
     setMethod(order.paymentMethod ?? '');
   }, [order]);
 
   if (!order) return null;
-  const balance = Math.max(0, order.agreedPrice - order.signalAmount);
+  const parts = paymentParts(order);
+  const balance = parts.balance;
   const value = kind === 'sinal' ? order.signalAmount : balance;
-  const already = kind === 'sinal' ? order.paymentStatus !== 'pendente' : order.paymentStatus === 'pago';
+  const already = kind === 'sinal' ? parts.signalPaid : parts.balancePaid;
 
   const save = async () => {
     await registerPayment(order, kind, method || undefined);
@@ -114,7 +116,7 @@ export const PaymentModal: React.FC<{
       </div>
       {already && (
         <Alert tone="info" icon={<Info size={20} />} className="mt-16">
-          {kind === 'sinal' ? 'O sinal deste pedido já está marcado como recebido.' : 'Este pedido já está totalmente pago.'}
+          {kind === 'sinal' ? 'O sinal deste pedido já está marcado como recebido.' : 'O saldo deste pedido já está marcado como recebido.'}
         </Alert>
       )}
       <Alert tone="info" icon={<Info size={20} />} className="mt-16">

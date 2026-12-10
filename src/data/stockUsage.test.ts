@@ -78,3 +78,41 @@ describe('material de peça pronta', () => {
     expect(used[0].material).toBe('Fio rosa (Caramelo)');
   });
 });
+
+describe('"Desfazer" da exclusão de pedido', () => {
+  it('pedido volta com o mesmo id e data de criação; voltar para produção ainda devolve o material', async () => {
+    const createdAt = new Date(2026, 0, 3, 10, 0);
+    // concluir a peça: o material sai do estoque, ligado ao id do pedido
+    await db.orders.add(order({ status: 'Em produção', createdAt }));
+    await consumeOrderMaterials('o1', 'Maria', [{ key: 'fio rosa', quantity: 100 }]);
+    await changeOrderStatus((await orderService.getById('o1'))!, 'Aguardando entrega', { stockUsedAt: new Date() });
+    expect(await remaining()).toEqual([0, 60]);
+
+    // excluir e desfazer
+    const deleted = await orderService.delete('o1');
+    expect(await orderService.getById('o1')).toBeUndefined();
+    await orderService.restore(deleted!);
+    const restored = await orderService.getById('o1');
+    expect(restored?.id).toBe('o1');
+    expect(restored?.createdAt).toEqual(createdAt);
+    expect(await db.orders.count()).toBe(1);
+
+    // voltar para produção: o app encontra o material pelo id e devolve ao estoque
+    await changeOrderStatus(restored!, 'Em produção');
+    expect(await remaining()).toEqual([60, 100]);
+  });
+
+  it('os lançamentos do pedido voltam como estavam, sem duplicar', async () => {
+    await orderService.create({ ...order(), id: undefined } as unknown as Order);
+    const [created] = await db.orders.toArray();
+    await orderService.update(created.id, { signalPaymentDate: new Date(2026, 0, 5) });
+    const before = (await db.transactions.toArray()).sort((a, b) => a.id.localeCompare(b.id));
+
+    const deleted = await orderService.delete(created.id);
+    expect(await db.transactions.count()).toBe(0);
+    await orderService.restore(deleted!);
+
+    const after = (await db.transactions.toArray()).sort((a, b) => a.id.localeCompare(b.id));
+    expect(after.map(t => [t.id, t.origin, !!t.paymentDate])).toEqual(before.map(t => [t.id, t.origin, !!t.paymentDate]));
+  });
+});

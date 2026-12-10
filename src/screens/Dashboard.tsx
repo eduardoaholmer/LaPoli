@@ -18,7 +18,9 @@ import {
   Plus,
   ClipboardList
 } from 'lucide-react';
-import { orderService, productService, purchaseService, settingsService, transactionService } from '../data/services';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../data/db';
+import { SETTINGS_ID, settingsService } from '../data/services';
 import type { Order, Product, Purchase, Settings } from '../types';
 import type { Transaction } from '../types/financial';
 import { calculateProductCost, formatCurrency, formatDate } from '../calculations';
@@ -42,6 +44,11 @@ import { SkeletonGrid } from '../components/Skeleton';
 import { HookIllustration, AmigurumiIllustration, EmptyBoxIllustration, YarnIllustration } from '../components/Illustrations';
 import { ProductArt } from '../components/ProductArt';
 import { MiniBars } from '../components/charts';
+
+const NO_ORDERS: Order[] = [];
+const NO_PRODUCTS: Product[] = [];
+const NO_PURCHASES: Purchase[] = [];
+const NO_TRANSACTIONS: Transaction[] = [];
 
 const dateInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
 
@@ -68,11 +75,15 @@ const TASK_TEXT: Record<string, (o: Order) => string> = {
 
 export const DashboardScreen: React.FC = () => {
   const navigate = useNavigate();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [settings, setSettings] = useState<Settings | null>(null);
+  // Acompanha o banco: um pagamento feito em outro aparelho (e sincronizado) ou em outra aba aparece sem sair da tela
+  const live = useLiveQuery(
+    () => Promise.all([db.orders.toArray(), db.products.toArray(), db.purchases.toArray(), db.transactions.toArray(), db.settings.get(SETTINGS_ID)]),
+    []
+  );
+  const [orders, products, purchases, transactions, savedSettings] = live ?? [NO_ORDERS, NO_PRODUCTS, NO_PURCHASES, NO_TRANSACTIONS, undefined];
+  // configurações padrão enquanto não há nenhuma gravada (primeira abertura, ou entrando na nuvem)
+  const [defaultSettings, setDefaultSettings] = useState<Settings | null>(null);
+  const settings: Settings | null = live ? (savedSettings ?? defaultSettings) : null;
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [customStart, setCustomStart] = useState<Date>(new Date());
   const [customEnd, setCustomEnd] = useState<Date>(new Date());
@@ -80,16 +91,9 @@ export const DashboardScreen: React.FC = () => {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([orderService.getAll(), productService.getAll(), purchaseService.getAll(), transactionService.getAll(), settingsService.initializeDefault()]).then(
-      ([ords, prods, purch, trans, sett]) => {
-        if (!alive) return;
-        setOrders(ords);
-        setProducts(prods);
-        setPurchases(purch);
-        setTransactions(trans);
-        setSettings(sett);
-      }
-    );
+    void settingsService.initializeDefault().then(sett => {
+      if (alive) setDefaultSettings(sett);
+    });
     return () => {
       alive = false;
     };
@@ -382,6 +386,14 @@ export const DashboardScreen: React.FC = () => {
               {result.revenue > 0 ? (
                 <>
                   Margem de <b>{result.margin.toFixed(1)}%</b>.
+                  {result.estimatedCount > 0 && (
+                    <>
+                      {' '}
+                      <span className="muted">
+                        Custo estimado em {result.estimatedCount} de {result.deliveredCount} {result.deliveredCount > 1 ? 'pedidos' : 'pedido'}, sem fechamento.
+                      </span>
+                    </>
+                  )}
                 </>
               ) : (
                 'Aparece quando houver pedidos entregues.'

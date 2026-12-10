@@ -42,6 +42,7 @@ export const OrderDetailScreen: React.FC = () => {
   const [showEdit, setShowEdit] = useState(false);
   const [showCancel, setShowCancel] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [refund, setRefund] = useState('');
 
   const loadData = async () => {
     const [o, prods, purch, sett, all] = await Promise.all([id ? orderService.getById(id) : undefined, productService.getAll(), purchaseService.getAll(), settingsService.initializeDefault(), orderService.getAll()]);
@@ -102,18 +103,30 @@ export const OrderDetailScreen: React.FC = () => {
     notify({ type: 'info', message: 'Nota salva' });
   };
 
+  const refundValue = Math.min(received, Math.max(0, parseFloat(refund.replace(',', '.')) || 0));
+
   const handleCancel = async () => {
     setShowCancel(false);
-    await cancelOrder(order);
+    await cancelOrder(order, refundValue);
+    setRefund('');
     await loadData();
-    notify({ type: 'info', message: 'Pedido cancelado', detail: order.clientName });
+    notify({ type: 'info', message: 'Pedido cancelado', detail: refundValue > 0 ? `${order.clientName} · estorno de ${formatCurrency(refundValue)} no caixa` : order.clientName });
   };
 
   const handleDelete = async () => {
     setShowDelete(false);
-    const copy = order;
-    await orderService.delete(order.id);
-    notify({ type: 'success', message: 'Pedido excluído', detail: order.clientName, onUndo: async () => { await orderService.create(copy); notify({ type: 'success', message: 'Pedido restaurado' }); } });
+    const deleted = await orderService.delete(order.id);
+    notify({
+      type: 'success',
+      message: 'Pedido excluído',
+      detail: order.clientName,
+      onUndo: deleted
+        ? async () => {
+            await orderService.restore(deleted);
+            notify({ type: 'success', message: 'Pedido restaurado' });
+          }
+        : undefined
+    });
     navigate('/orders');
   };
 
@@ -289,6 +302,7 @@ export const OrderDetailScreen: React.FC = () => {
               <KV k="Valor total" v={formatCurrency(order.agreedPrice)} />
               <KV k="Sinal combinado" v={formatCurrency(order.signalAmount)} />
               <KV k="Recebido" v={<span className="pos">{formatCurrency(received)}</span>} />
+              {(order.refundAmount ?? 0) > 0 && <KV k="Devolvido à cliente" v={<span className="neg">−{formatCurrency(order.refundAmount as number)}</span>} />}
               <KV k={<b>Saldo pendente</b>} v={<span className={pending > 0.01 ? 'warn' : 'pos'}><b>{formatCurrency(pending)}</b></span>} />
             </div>
             <div className="mt-16"><Bar percent={order.agreedPrice ? (received / order.agreedPrice) * 100 : 0} label="Quanto já foi recebido" /></div>
@@ -339,7 +353,28 @@ export const OrderDetailScreen: React.FC = () => {
         {showEdit && <OrderEditForm order={order} products={products} settings={settings} onSave={handleSaveEdit} onCancel={() => setShowEdit(false)} />}
       </Modal>
       <ConfirmDialog isOpen={showCancel} title={`Cancelar o pedido de ${order.clientName}?`} confirmLabel="Cancelar pedido" cancelLabel="Voltar" danger onClose={() => setShowCancel(false)} onConfirm={handleCancel}>
-        O pedido sai do quadro de produção e não conta no faturamento.{received > 0 ? ` Os ${formatCurrency(received)} já recebidos continuam registrados.` : ''}
+        O pedido sai do quadro de produção e não conta no faturamento.
+        {received > 0 && (
+          <>
+            {` Os ${formatCurrency(received)} já recebidos continuam no caixa. Se devolveu algum valor à cliente, informe abaixo: ele entra como estorno, separado do recebimento.`}
+            <div className="mt-16">
+              <Input
+                label="Valor devolvido à cliente"
+                optional
+                type="number"
+                min={0}
+                max={received}
+                step="0.01"
+                inputMode="decimal"
+                prefix="R$"
+                value={refund}
+                onChange={e => setRefund(e.target.value)}
+                help={`Até ${formatCurrency(received)}. Deixe vazio se ficou com o valor.`}
+                fullWidth
+              />
+            </div>
+          </>
+        )}
       </ConfirmDialog>
       <ConfirmDialog isOpen={showDelete} title={`Excluir o pedido de ${order.clientName}?`} confirmLabel="Excluir pedido" danger onClose={() => setShowDelete(false)} onConfirm={handleDelete}>
         O pedido é apagado do sistema. Se só mudou de ideia, prefira cancelar. Você poderá desfazer logo depois.

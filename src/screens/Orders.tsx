@@ -134,17 +134,19 @@ export const OrdersScreen: React.FC = () => {
     if (!toDelete) return;
     const order = toDelete;
     setToDelete(null);
-    await orderService.delete(order.id);
+    const deleted = await orderService.delete(order.id);
     await loadData();
     notify({
       type: 'success',
       message: 'Pedido excluído',
       detail: order.clientName,
-      onUndo: async () => {
-        await orderService.create(order);
-        await loadData();
-        notify({ type: 'success', message: 'Pedido restaurado' });
-      }
+      onUndo: deleted
+        ? async () => {
+            await orderService.restore(deleted);
+            await loadData();
+            notify({ type: 'success', message: 'Pedido restaurado' });
+          }
+        : undefined
     });
   };
 
