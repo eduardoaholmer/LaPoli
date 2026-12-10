@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ExternalLink, Film, Link2, Plus, ScrollText, Search, Share2, Trash2 } from 'lucide-react';
+import { ExternalLink, Film, Link2, PlayCircle, Plus, ScanText, ScrollText, Search, Share2, Trash2 } from 'lucide-react';
 import { db } from '../data/db';
 import { productService, settingsService } from '../data/services';
 import { generateId, type Reference } from '../types';
-import { PLATFORM_LABEL, firstUrl, platformOf, summarize, summaryLines } from '../calculations/referenceSummary';
+import { PLATFORM_LABEL, embedUrl, firstUrl, isVertical, platformOf, summarize, summaryLines } from '../calculations/referenceSummary';
+import { screenText } from '../utils/videoText';
 import { ScreenLayout } from '../components/ScreenLayout';
 import { Button } from '../components/Button';
 import { Input, TextArea } from '../components/Input';
@@ -23,10 +24,12 @@ interface Draft {
 }
 
 const emptyDraft = (): Draft => ({ url: '', title: '', text: '', notes: '' });
+/** Legenda e texto lido no vídeo, juntos, para o resumo e a receita. */
+const fullText = (r: Reference) => [r.text, r.screenText].filter(Boolean).join('\n');
 const MB = 1024 * 1024;
 
 /** Título e legenda pelo oEmbed público (TikTok e YouTube). Instagram não tem sem conta: cole a legenda. */
-const fetchOembed = async (url: string): Promise<{ title?: string; author?: string } | null> => {
+const fetchOembed = async (url: string): Promise<{ title?: string; author?: string; canonical?: string } | null> => {
   const platform = platformOf(url);
   const endpoint = platform === 'tiktok' ? `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}` : platform === 'youtube' ? `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}` : null;
   if (!endpoint) return null;
@@ -35,8 +38,10 @@ const fetchOembed = async (url: string): Promise<{ title?: string; author?: stri
   try {
     const res = await fetch(endpoint, { signal: ctrl.signal, credentials: 'omit' });
     if (!res.ok) return null;
-    const json = (await res.json()) as { title?: unknown; author_name?: unknown };
-    return { title: typeof json.title === 'string' ? json.title : undefined, author: typeof json.author_name === 'string' ? json.author_name : undefined };
+    const json = (await res.json()) as { title?: unknown; author_name?: unknown; html?: unknown };
+    // o TikTok devolve o link completo do vídeo no "cite" do html: serve para o player quando o link era curto (vm.tiktok.com)
+    const cite = typeof json.html === 'string' ? json.html.match(/cite="(https:\/\/www\.tiktok\.com\/@[^"]+\/video\/\d+)"/)?.[1] : undefined;
+    return { title: typeof json.title === 'string' ? json.title : undefined, author: typeof json.author_name === 'string' ? json.author_name : undefined, canonical: cite };
   } catch {
     return null;
   } finally {
@@ -65,9 +70,35 @@ const StoredVideo: React.FC<{ id: string }> = ({ id }) => {
   return type.startsWith('image/') ? <img className="ref-media" src={src} alt="Imagem da referência" /> : <video className="ref-media" src={src} controls playsInline preload="metadata" />;
 };
 
+/** Player oficial da rede (carrega só quando a pessoa toca: até lá, nada é pedido ao Instagram ou ao TikTok). */
+const LinkPlayer: React.FC<{ url: string; platform: Reference['platform'] }> = ({ url, platform }) => {
+  const [on, setOn] = useState(false);
+  const src = embedUrl(url);
+  if (!src) return null;
+  if (!on) {
+    return (
+      <Button variant="secondary" size="sm" icon={<PlayCircle size={16} />} onClick={() => setOn(true)}>
+        Tocar o vídeo aqui
+      </Button>
+    );
+  }
+  return (
+    <iframe
+      className={`ref-embed ${isVertical(url) ? '' : 'wide'}`}
+      src={src}
+      title={`Vídeo do ${PLATFORM_LABEL[platform]}`}
+      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+      allowFullScreen
+      loading="lazy"
+      referrerPolicy="strict-origin-when-cross-origin"
+    />
+  );
+};
+
 /**
- * Referências: posts e vídeos do Instagram, TikTok, YouTube… com um resumo feito por regras (agulha,
- * pontos, carreiras, medidas). O vídeo, quando anexado ou compartilhado, fica guardado neste aparelho.
+ * Referências: posts e vídeos do Instagram, TikTok, YouTube… com um resumo feito no aparelho, sem IA paga
+ * (agulha, pontos, carreiras, medidas e as frases principais). Pelo link, o vídeo toca no player oficial;
+ * anexado ou compartilhado, fica guardado neste aparelho e o texto escrito nele entra no resumo.
  */
 export const ReferencesScreen: React.FC = () => {
   const navigate = useNavigate();
@@ -78,6 +109,7 @@ export const ReferencesScreen: React.FC = () => {
   const [open, setOpen] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Reference | null>(null);
   const [howTo, setHowTo] = useState(false);
+  const [reading, setReading] = useState<{ id: string; message: string; fraction?: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // chegou pelo "Compartilhar" (Android) ou por um Atalho do iPhone (?url=&text=)
@@ -121,7 +153,17 @@ export const ReferencesScreen: React.FC = () => {
   const lookUp = async (url: string) => {
     if (!url || !draft) return;
     const info = await fetchOembed(url);
-    if (info?.title) setDraft(d => (d && !d.text ? { ...d, text: info.title ?? '', title: d.title || (info.author ? `${PLATFORM_LABEL[platformOf(url)]} de ${info.author}` : '') } : d));
+    if (!info) return;
+    setDraft(d => {
+      if (!d) return d;
+      const next = { ...d };
+      if (info.canonical && !embedUrl(d.url)) next.url = info.canonical;
+      if (info.title && !d.text) {
+        next.text = info.title;
+        next.title = d.title || (info.author ? `${PLATFORM_LABEL[platformOf(url)]} de ${info.author}` : '');
+      }
+      return next;
+    });
   };
 
   const save = async () => {
@@ -164,7 +206,8 @@ export const ReferencesScreen: React.FC = () => {
 
   const toRecipe = async (r: Reference) => {
     const settings = await settingsService.initializeDefault();
-    const s = summarize(r.text ?? '', r.title);
+    const all = fullText(r);
+    const s = summarize(all, r.title);
     const category = settings.productCategories.find(c => c.toLowerCase() === (s.kind ?? '').toLowerCase()) ?? settings.productCategories[0] ?? 'Outro';
     const product = await productService.create({
       name: r.title.slice(0, 60),
@@ -173,7 +216,7 @@ export const ReferencesScreen: React.FC = () => {
       size: s.sizes[0] ?? '',
       needleSize: s.hook,
       recipeLink: r.url,
-      pattern: r.text,
+      pattern: all,
       patternSource: r.url ? `${PLATFORM_LABEL[r.platform]}: ${r.url}` : PLATFORM_LABEL[r.platform],
       suggestedPrice: 0,
       usualPrice: 0,
@@ -183,6 +226,31 @@ export const ReferencesScreen: React.FC = () => {
     await db.inspirations.update(r.id, { productId: product.id, updatedAt: new Date() });
     notify({ type: 'success', message: 'Produto criado com a receita', detail: 'Confira a receita e depois complete materiais e preço.' });
     navigate(`/products/${product.id}/receita`);
+  };
+
+  /** Lê o texto que aparece no vídeo guardado (ou na imagem) e junta ao resumo. */
+  const readScreen = async (r: Reference) => {
+    const file = await db.inspirationFiles.get(r.id);
+    if (!file) {
+      notify({ type: 'warning', message: 'O vídeo não está neste aparelho', detail: 'Leia o texto no aparelho onde o vídeo foi salvo.' });
+      return;
+    }
+    setReading({ id: r.id, message: 'Abrindo o vídeo…' });
+    try {
+      const text = await screenText(file.blob, (message, fraction) => setReading({ id: r.id, message, fraction }));
+      await db.inspirations.update(r.id, { screenText: text || undefined, updatedAt: new Date() });
+      const lines = text ? text.split('\n').length : 0;
+      notify(
+        lines
+          ? { type: 'success', message: `Li ${lines} ${lines === 1 ? 'linha' : 'linhas'} de texto no vídeo`, detail: 'O resumo já inclui o que estava escrito na tela.' }
+          : { type: 'info', message: 'Não achei texto escrito no vídeo', detail: 'Se a receita é falada, escreva o principal na anotação.' }
+      );
+    } catch (e) {
+      console.error(e);
+      notify({ type: 'error', message: 'Não deu para ler o vídeo', detail: navigator.onLine ? (e instanceof Error ? e.message : undefined) : 'Na primeira vez, o leitor de texto precisa de internet para ser baixado.' });
+    } finally {
+      setReading(null);
+    }
   };
 
   const remove = async (r: Reference) => {
@@ -216,7 +284,7 @@ export const ReferencesScreen: React.FC = () => {
         {refs && refs.length === 0 && (
           <div className="card">
             <p>
-              Cole o link de um post ou vídeo e a legenda: o app separa agulha, pontos, carreiras e medidas. Se a legenda tiver a receita, ela vira um produto com o modo crochê.
+              Cole o link de um post ou vídeo e a legenda: o vídeo toca aqui dentro e o app separa agulha, pontos, carreiras e medidas. Se a receita estiver na legenda ou escrita no vídeo, ela vira um produto com o modo crochê.
             </p>
             <Button className="mt-16" icon={<Plus size={18} />} onClick={() => setDraft(emptyDraft())}>
               Salvar a primeira referência
@@ -225,8 +293,9 @@ export const ReferencesScreen: React.FC = () => {
         )}
         <div className="ref-grid">
           {list.map(r => {
-            const s = summarize(r.text ?? '', r.title);
+            const s = summarize(fullText(r), r.title);
             const lines = summaryLines(s);
+            const busy = reading?.id === r.id;
             const expanded = open === r.id;
             return (
               <article key={r.id} className="card ref-card">
@@ -252,7 +321,28 @@ export const ReferencesScreen: React.FC = () => {
                 {s.hashtags.length > 0 && <p className="small faint">{s.hashtags.join(' ')}</p>}
                 {expanded && (
                   <div className="stack-sm mt-8">
-                    {r.hasVideo && <StoredVideo id={r.id} />}
+                    {r.hasVideo ? <StoredVideo id={r.id} /> : r.url && <LinkPlayer url={r.url} platform={r.platform} />}
+                    {r.hasVideo && (
+                      <div>
+                        <Button variant="secondary" size="sm" icon={<ScanText size={16} />} onClick={() => readScreen(r)} disabled={!!reading}>
+                          {busy ? 'Lendo o vídeo…' : r.screenText ? 'Ler o texto do vídeo de novo' : 'Ler o texto que aparece no vídeo'}
+                        </Button>
+                        {busy ? (
+                          <p className="small muted mt-8" role="status">
+                            {reading.message}
+                            {reading.fraction !== undefined && ` ${Math.round(reading.fraction * 100)}%`}
+                          </p>
+                        ) : (
+                          !r.screenText && <p className="small faint mt-8">Letreiros e receita escrita na tela entram no resumo. Lido aqui no aparelho.</p>
+                        )}
+                      </div>
+                    )}
+                    {r.screenText && (
+                      <div>
+                        <span className="eyebrow">Escrito no vídeo</span>
+                        <p className="ref-text small">{r.screenText}</p>
+                      </div>
+                    )}
                     {r.text && <p className="ref-text small">{r.text}</p>}
                     {r.notes && (
                       <p className="small">
@@ -263,7 +353,7 @@ export const ReferencesScreen: React.FC = () => {
                 )}
                 <div className="row-wrap mt-8">
                   <button type="button" className="link-btn" onClick={() => setOpen(expanded ? null : r.id)}>
-                    {expanded ? 'Fechar' : r.hasVideo ? 'Ver vídeo e legenda' : 'Ver legenda'}
+                    {expanded ? 'Fechar' : r.hasVideo || embedUrl(r.url) ? 'Ver vídeo e legenda' : 'Ver legenda'}
                   </button>
                   {r.url && (
                     <a className="link-btn" href={r.url} target="_blank" rel="noopener noreferrer">
@@ -319,7 +409,9 @@ export const ReferencesScreen: React.FC = () => {
               <Button variant="secondary" size="sm" icon={<Film size={16} />} onClick={() => fileRef.current?.click()}>
                 {draft.file ? `Trocar arquivo (${draft.file.name ?? 'vídeo'}, ${Math.round((draft.file.size / MB) * 10) / 10} MB)` : 'Anexar o vídeo salvo no aparelho'}
               </Button>
-              <p className="small muted mt-8">O app não baixa vídeos do Instagram ou do TikTok (as redes não deixam). Salve o vídeo pelo próprio app da rede ou pela galeria e anexe aqui: ele fica só neste aparelho.</p>
+              <p className="small muted mt-8">
+                Com o link, o vídeo toca aqui dentro pelo player da rede (com internet). Para guardar o arquivo neste aparelho e o app ler o que está escrito no vídeo, salve pela rede ou pela galeria e anexe aqui: o Instagram e o TikTok não deixam outros apps baixarem pelo link.
+              </p>
               {draft.file && draft.file.size > 300 * MB && <Alert tone="warning" title="Vídeo grande">Arquivos acima de 300 MB podem não caber no espaço do navegador.</Alert>}
             </div>
             {draftSummary.length > 0 && (
@@ -358,6 +450,7 @@ const ShareHowTo: React.FC = () => {
   const base = `${window.location.origin}${window.location.pathname}`.replace(/\/?$/, '/');
   return (
     <div className="stack small">
+      <p className="muted">Com o link, o vídeo toca aqui dentro pelo player da rede. Com o vídeo salvo no aparelho, o app também lê o que está escrito nele e junta ao resumo.</p>
       <div>
         <b>Android (tablet Samsung)</b>
         <ol className="plain-list numbered">

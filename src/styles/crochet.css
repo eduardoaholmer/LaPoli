@@ -90,6 +90,8 @@ code { font-size: 12.5px; background: var(--color-surface-alt); padding: 1px 5px
 .ref-title { font-size: 17px; font-weight: 600; margin-top: 6px; }
 .ref-text { white-space: pre-wrap; background: var(--color-surface-alt); padding: 10px 12px; border-radius: var(--radius-md); max-height: 240px; overflow: auto; }
 .ref-media { width: 100%; max-height: 60vh; border-radius: var(--radius-md); background: #000; }
+.ref-embed { display: block; width: 100%; max-width: 360px; aspect-ratio: 9 / 16; max-height: 75vh; margin-inline: auto; border: 0; border-radius: var(--radius-md); background: #000; }
+.ref-embed.wide { max-width: none; aspect-ratio: 16 / 9; }
 .plat-instagram { background: #fbe7f0; color: #8a2a57; }
 .plat-tiktok { background: #e8f6f7; color: #1d5e63; }
 .plat-youtube { background: #fbe9e7; color: #8f2a20; }

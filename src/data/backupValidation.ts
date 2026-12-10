@@ -83,6 +83,7 @@ const TABLES: TableRule[] = [
       { key: 'platform', label: 'rede', kind: 'text', oneOf: ['instagram', 'tiktok', 'youtube', 'pinterest', 'ravelry', 'outro'] },
       { key: 'url', label: 'link', kind: 'text', optional: true },
       { key: 'text', label: 'legenda', kind: 'text', optional: true },
+      { key: 'screenText', label: 'texto do vídeo', kind: 'text', optional: true },
       { key: 'createdAt', label: 'data', kind: 'date' }
     ]
   }

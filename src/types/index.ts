@@ -265,6 +265,7 @@ export interface Reference {
   platform: ReferencePlatform;
   title: string;
   text?: string; // legenda, descrição ou transcrição colada
+  screenText?: string; // texto que aparece no vídeo (letreiros, receita na tela), lido no aparelho
   notes?: string;
   productId?: string; // virou receita/produto
   hasVideo?: boolean;
