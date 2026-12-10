@@ -36,6 +36,7 @@ const GlossaryScreen = lazy(() => import('./screens/Glossary'));
 const ReferencesScreen = lazy(() => import('./screens/References'));
 const PhotoCounterScreen = lazy(() => import('./screens/PhotoCounter'));
 const CareLabelEditorScreen = lazy(() => import('./screens/CareLabelEditor'));
+const ConsultantScreen = lazy(() => import('./screens/Consultant'));
 
 /** Ao trocar de tela, volta ao topo e leva o foco para o conteúdo (leitor de tela e teclado). */
 const ScrollToTop: React.FC = () => {
@@ -332,6 +333,7 @@ const AppContent: React.FC = () => {
             <Route path="/financeiro/movimentacoes" element={<TransactionsScreen />} />
             <Route path="/financeiro/contas" element={<ContasScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
+            <Route path="/consultor" element={<ConsultantScreen />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           </Suspense>

@@ -98,6 +98,42 @@ const Recognition = (): (new () => RecognitionLike) | undefined =>
 
 export const voiceSupported = (): boolean => !!Recognition();
 
+/**
+ * Ouve uma frase só (o microfone do Consultor). `onEnd` recebe o motivo quando não deu para ouvir.
+ * Devolve a função que para de ouvir, ou null quando o aparelho não reconhece fala.
+ */
+export const listenOnce = (onText: (text: string) => void, onEnd: (error?: string) => void): (() => void) | null => {
+  const Ctor = Recognition();
+  if (!Ctor) return null;
+  const rec = new Ctor();
+  rec.lang = 'pt-BR';
+  rec.continuous = false;
+  rec.interimResults = false;
+  let error: string | undefined;
+  rec.onresult = e => {
+    const heard = e.results[e.results.length - 1]?.[0]?.transcript?.trim();
+    if (heard) onText(heard);
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') error = 'O navegador não deixou usar o microfone. Libere o microfone para este site nas configurações.';
+    else if (e.error === 'network') error = 'Para ouvir a pergunta, o reconhecimento de fala do aparelho precisa de internet. Você pode digitar.';
+    else if (e.error === 'no-speech') error = 'Não ouvi nada. Toque no microfone e fale a pergunta.';
+  };
+  rec.onend = () => onEnd(error);
+  try {
+    rec.start();
+  } catch {
+    return null;
+  }
+  return () => {
+    try {
+      rec.stop();
+    } catch {
+      /* já parado */
+    }
+  };
+};
+
 const strip = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** O que foi dito → comando. "próxima", "volta", "repete", "conta", "pausa", "continua". */

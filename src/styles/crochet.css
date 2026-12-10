@@ -136,3 +136,23 @@ code { font-size: 12.5px; background: var(--color-surface-alt); padding: 1px 5px
 .care-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 16px; }
 .care-list span { display: inline-block; width: 28px; }
 .care-note { font-family: var(--font-serif); font-size: 18px; font-style: italic; color: var(--color-primary-text); }
+
+/* ---------- Consultor: perguntas e respostas ---------- */
+.consult { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+.consult-intro .chips { margin-top: 10px; }
+.consult-log { display: flex; flex-direction: column; gap: 12px; }
+.consult-log:empty { display: none; }
+.consult-q { align-self: flex-end; max-width: 85%; margin: 0; background: var(--color-text); color: #fff; padding: 10px 16px; border-radius: 18px 18px 4px 18px; font-size: 15px; overflow-wrap: anywhere; }
+.consult-a { align-self: stretch; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 4px 18px 18px 18px; padding: 14px 18px; box-shadow: var(--shadow-sm); }
+.consult-a .lead { margin: 0; font-size: 15.5px; font-weight: 600; line-height: 1.45; }
+.consult-a ul { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; font-size: 14.5px; line-height: 1.45; }
+.consult-a .note { margin: 10px 0 0; color: var(--color-text-light); font-size: 13.5px; }
+.consult-a .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.consult-composer { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 8px; align-items: center; padding: 14px 0 16px; background: linear-gradient(to top, var(--color-background) 78%, transparent); }
+.consult-composer .input { flex: 1; min-width: 0; min-height: 48px; border-radius: 99px; padding: 0 18px; }
+.consult-composer .btn-icon { border-radius: 99px; flex: none; }
+.consult-mic.on { background: var(--tint-error); color: var(--color-error-text); border-color: var(--color-error); }
+@media (max-width: 767px) {
+  .consult-composer { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .consult-q { max-width: 92%; }
+}
