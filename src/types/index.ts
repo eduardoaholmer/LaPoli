@@ -15,9 +15,42 @@ export interface Product {
   active: boolean;
   materials: ProductMaterial[];
   photo?: string; // foto da peça (data URL reduzida, guardada só neste aparelho)
+  pattern?: string; // receita escrita (C1: 6 pb no AM (6)...), lida passo a passo no modo crochê
+  patternSource?: string; // de onde veio a receita (nome do PDF, link, "foto")
+  level?: ProductLevel;
+  colorScheme?: Record<string, string>; // simulador de cores: cor da ilustração (#hex) → cor escolhida (#hex)
+  care?: CareLabel; // etiqueta com QR Code de cuidados
+  progress?: CrochetProgress; // onde parei na receita quando faço a peça sem pedido (treino, estoque)
   createdAt: Date;
   updatedAt: Date;
   isExample?: boolean;
+}
+
+export type ProductLevel = 'iniciante' | 'intermediário' | 'avançado';
+
+/** Etiqueta de cuidados: o QR Code abre uma página com estas informações (sem acessar os dados do ateliê). */
+export interface CareLabel {
+  instructions: string[]; // ids de CARE_OPTIONS
+  composition?: string; // "100% algodão"
+  note?: string; // "Feito à mão com carinho"
+}
+
+/** Onde parei na receita: passo atual, contador da carreira e o tempo de cada passo (para o ritmo). */
+export interface CrochetProgress {
+  step: number; // índice do passo na receita expandida
+  piece?: number; // peça atual (1, 2...) quando o pedido tem mais de uma
+  count: number; // contador da carreira (repetições ou pontos)
+  stepSeconds: number; // tempo já gasto no passo atual, antes da sessão que está rodando
+  runningSince?: Date; // cronômetro ligado desde (o tempo do passo atual corre a partir daqui)
+  done: CrochetStepTime[]; // passos concluídos, com o tempo de cada um
+  updatedAt: Date;
+}
+
+export interface CrochetStepTime {
+  step: number;
+  seconds: number;
+  stitches?: number; // pontos da carreira, quando a receita diz
+  date: Date;
 }
 
 export interface ProductMaterial {
@@ -74,6 +107,12 @@ export interface Purchase {
   packageCount?: number; // ex.: 2
   packageSize?: number; // conteúdo de cada embalagem, em `unit` (ex.: 100)
   movements?: StockMovement[]; // perdas e ajustes de contagem
+  // Etiqueta do fio: lote (banho de tingimento), fibra, peso e metragem do novelo, agulha indicada
+  lot?: string;
+  fiber?: string;
+  skeinGrams?: number;
+  skeinMeters?: number;
+  hookSize?: string;
   createdAt: Date;
   updatedAt: Date;
   isExample?: boolean;
@@ -146,6 +185,9 @@ export interface Order {
   log?: OrderLogEntry[]; // anotações feitas durante a produção (material, horas, gastos, notas)
   timerStartedAt?: Date; // cronômetro de horas ligado desde
   settlement?: OrderSettlement; // acerto dos números quando a peça ficou pronta
+  refundAmount?: number; // valor devolvido à cliente (pedido cancelado depois de receber): vira um estorno no caixa
+  refundDate?: Date;
+  progress?: CrochetProgress; // onde parei na receita (modo crochê)
   createdAt: Date;
   updatedAt: Date;
   isExample?: boolean;
@@ -210,8 +252,37 @@ export interface Settings {
   pinHash?: string;
   pinSalt?: string;
   pinIterations?: number;
+  breakEveryMinutes?: number; // modo crochê: lembrete de pausa para mãos e punhos (0 = sem lembrete)
+  glossaryVideos?: Record<string, string>; // vídeo escolhido para cada ponto do glossário
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** Vídeo ou post salvo como referência (Instagram, TikTok...). O vídeo, se anexado, fica só neste aparelho. */
+export interface Reference {
+  id: string;
+  url?: string;
+  platform: ReferencePlatform;
+  title: string;
+  text?: string; // legenda, descrição ou transcrição colada
+  screenText?: string; // texto que aparece no vídeo (letreiros, receita na tela), lido no aparelho
+  notes?: string;
+  productId?: string; // virou receita/produto
+  hasVideo?: boolean;
+  videoName?: string;
+  videoSize?: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type ReferencePlatform = 'instagram' | 'tiktok' | 'youtube' | 'pinterest' | 'ravelry' | 'outro';
+
+/** Arquivo do vídeo da referência. Não vai para a nuvem nem para o backup (é grande). */
+export interface ReferenceFile {
+  id: string; // o mesmo id da referência
+  blob: Blob;
+  name: string;
+  type: string;
 }
 
 export interface DashboardMetrics {

@@ -2,7 +2,7 @@ import Dexie from 'dexie';
 import type { Table } from 'dexie';
 import dexieCloud from 'dexie-cloud-addon';
 import { CLOUD_DATABASE_URL, cloudEnabled } from './cloudConfig';
-import type { Product, Purchase, Order, Settings } from '../types';
+import type { Product, Purchase, Order, Settings, Reference, ReferenceFile } from '../types';
 import { generateId } from '../types';
 import type { Transaction } from '../types/financial';
 
@@ -20,6 +20,8 @@ export class LaPoliDB extends Dexie {
   orders!: Table<Order>;
   settings!: Table<Settings>;
   transactions!: Table<Transaction>;
+  inspirations!: Table<Reference>; // referências (Instagram, TikTok...)
+  inspirationFiles!: Table<ReferenceFile>; // vídeos das referências: só neste aparelho
 
   constructor() {
     super('LaPoliDB', cloudEnabled ? { addons: [dexieCloud] } : undefined);
@@ -164,8 +166,20 @@ export class LaPoliDB extends Dexie {
       transactions: 'id, type, category, origin, originId, date, paymentDate, account, createdAt, updatedAt'
     });
 
+    // Versão 5 - Referências salvas (posts e vídeos) e os arquivos de vídeo, que não sincronizam (são grandes)
+    this.version(5).stores({
+      products: 'id, name, category, active, createdAt, updatedAt, isExample',
+      purchases: 'id, material, type, status, paymentStatus, date, createdAt, updatedAt, isExample',
+      orders: 'id, clientName, status, paymentStatus, date, deadline, createdAt, updatedAt, isExample, productId',
+      settings: 'id',
+      transactions: 'id, type, category, origin, originId, date, paymentDate, account, createdAt, updatedAt',
+      inspirations: 'id, platform, productId, createdAt, updatedAt',
+      inspirationFiles: 'id'
+    });
+
     if (cloudEnabled) {
       this.cloud.configure({
+        unsyncedTables: ['inspirationFiles'], // vídeo fica no aparelho onde foi salvo
         databaseUrl: CLOUD_DATABASE_URL,
         nameSuffix: false, // mantém o banco "LaPoliDB": com o sufixo, o app abriria um banco novo, vazio
         requireAuth: false, // o app funciona sem conta, como antes; entrar é opcional (Configurações)

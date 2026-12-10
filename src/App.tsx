@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { HashRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { BottomNavigation, SideNavigation, Topbar } from './components/Navigation';
 import { ToastContainer } from './components/Toast';
@@ -26,6 +26,17 @@ import { generateId } from './types';
 import { storage } from './utils/storage';
 import { StorageWarning } from './components/StorageWarning';
 import { LockGate } from './components/LockGate';
+import { SkeletonGrid } from './components/Skeleton';
+
+// telas do crochê carregam só quando abertas (leitura de PDF, voz e câmera não pesam na abertura do app)
+const RecipeEditorScreen = lazy(() => import('./screens/RecipeEditor'));
+const CrochetModeScreen = lazy(() => import('./screens/CrochetMode'));
+const CrochetHubScreen = lazy(() => import('./screens/CrochetHub'));
+const GlossaryScreen = lazy(() => import('./screens/Glossary'));
+const ReferencesScreen = lazy(() => import('./screens/References'));
+const PhotoCounterScreen = lazy(() => import('./screens/PhotoCounter'));
+const CareLabelEditorScreen = lazy(() => import('./screens/CareLabelEditor'));
+const ConsultantScreen = lazy(() => import('./screens/Consultant'));
 
 /** Ao trocar de tela, volta ao topo e leva o foco para o conteúdo (leitor de tela e teclado). */
 const ScrollToTop: React.FC = () => {
@@ -42,6 +53,9 @@ const ScrollToTop: React.FC = () => {
 let appInitialization: Promise<void> | undefined;
 
 const AppContent: React.FC = () => {
+  const { pathname } = useLocation();
+  // modo crochê: a tela inteira para a receita, sem menus
+  const focus = /^\/croche\/(pedido|produto)\//.test(pathname);
 
   useEffect(() => {
     appInitialization ??= initializeApp();
@@ -288,7 +302,7 @@ const AppContent: React.FC = () => {
   };
 
   return (
-    <div className="app">
+    <div className={`app${focus ? ' focus' : ''}`}>
       <ScrollToTop />
       <a className="skip-link" href="#view">Ir para o conteúdo</a>
       <SideNavigation />
@@ -296,6 +310,7 @@ const AppContent: React.FC = () => {
         <Topbar />
         <StorageWarning />
         <main id="view" className="view" tabIndex={-1}>
+          <Suspense fallback={<SkeletonGrid count={2} />}>
           <Routes>
             <Route path="/" element={<DashboardScreen />} />
             <Route path="/orders" element={<OrdersScreen />} />
@@ -305,14 +320,23 @@ const AppContent: React.FC = () => {
             <Route path="/products/new" element={<ProductEditorScreen />} />
             <Route path="/products/:id" element={<ProductPricingScreen />} />
             <Route path="/products/:id/edit" element={<ProductEditorScreen />} />
+            <Route path="/products/:id/receita" element={<RecipeEditorScreen />} />
+            <Route path="/products/:id/etiqueta" element={<CareLabelEditorScreen />} />
+            <Route path="/croche" element={<CrochetHubScreen />} />
+            <Route path="/croche/glossario" element={<GlossaryScreen />} />
+            <Route path="/croche/referencias" element={<ReferencesScreen />} />
+            <Route path="/croche/contar-na-foto" element={<PhotoCounterScreen />} />
+            <Route path="/croche/:kind/:id" element={<CrochetModeScreen />} />
             <Route path="/stock" element={<StockScreen />} />
             <Route path="/stock/:key" element={<MaterialDetailScreen />} />
             <Route path="/financeiro" element={<FinanceiroScreen />} />
             <Route path="/financeiro/movimentacoes" element={<TransactionsScreen />} />
             <Route path="/financeiro/contas" element={<ContasScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
+            <Route path="/consultor" element={<ConsultantScreen />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </main>
       </div>
       <BottomNavigation />

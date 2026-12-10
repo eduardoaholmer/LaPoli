@@ -1,10 +1,11 @@
 import { db } from './db';
-import type { Product, Purchase, Order, Settings } from '../types';
+import type { Product, Purchase, Order, Settings, Reference } from '../types';
 import type { Transaction } from '../types/financial';
 import { generateId } from '../types';
 import { formatDate } from '../calculations';
 import { removeTransactionsFor, syncOrderTransactions, syncPurchaseTransactions } from './financeSync';
 import { isLoginPending, withoutCloudFields } from './cloudStash';
+import { findRecordProblem } from './backupValidation';
 
 export const productService = {
   async getAll(): Promise<Product[]> {
@@ -103,6 +104,11 @@ export const purchaseService = {
   }
 };
 
+export interface DeletedOrder {
+  order: Order;
+  transactions: Transaction[];
+}
+
 export const orderService = {
   async getAll(): Promise<Order[]> {
     return await db.orders.toArray();
@@ -134,9 +140,27 @@ export const orderService = {
     if (updated) await syncOrderTransactions(updated);
   },
 
-  async delete(id: string): Promise<void> {
-    await db.orders.delete(id);
-    await removeTransactionsFor(id);
+  /**
+   * Exclui o pedido e os lançamentos dele. Devolve o necessário para "Desfazer": o pedido como estava,
+   * com o mesmo id, para as saídas de material (que guardam o id do pedido) continuarem ligadas a ele.
+   */
+  async delete(id: string): Promise<DeletedOrder | undefined> {
+    return db.transaction('rw', db.orders, db.transactions, async () => {
+      const order = await db.orders.get(id);
+      const transactions = await db.transactions.where('originId').equals(id).toArray();
+      await db.orders.delete(id);
+      await removeTransactionsFor(id);
+      return order && { order, transactions };
+    });
+  },
+
+  /** "Desfazer" da exclusão: o pedido volta com o mesmo id e a mesma data de criação, e os lançamentos também. */
+  async restore(deleted: DeletedOrder): Promise<void> {
+    await db.transaction('rw', db.orders, db.transactions, async () => {
+      await db.orders.put(deleted.order);
+      if (deleted.transactions.length) await db.transactions.bulkPut(deleted.transactions);
+      await syncOrderTransactions(deleted.order);
+    });
   },
 
   async deleteAllExamples(): Promise<void> {
@@ -293,24 +317,27 @@ export const settingsService = {
 
 export const backupService = {
   async exportData(): Promise<string> {
-    const [products, purchases, orders, settings, transactions] = await Promise.all([
+    const [products, purchases, orders, settings, transactions, inspirations] = await Promise.all([
       productService.getAll(),
       purchaseService.getAll(),
       orderService.getAll(),
       settingsService.get(),
-      transactionService.getAll()
+      transactionService.getAll(),
+      db.inspirations.toArray()
     ]);
 
     // sem os campos da sincronização: o backup vale para qualquer conta (ou para nenhuma)
     const clean = <T extends object>(rows: T[]) => rows.map(withoutCloudFields);
     const data = {
-      version: '1.1',
+      version: '1.2',
       exportDate: new Date().toISOString(),
       products: clean(products),
       purchases: clean(purchases),
       orders: clean(orders),
       settings: settings && withoutCloudFields(settings),
-      transactions: clean(transactions)
+      transactions: clean(transactions),
+      // referências sem o vídeo (o arquivo fica no aparelho)
+      inspirations: clean(inspirations)
     };
 
     return JSON.stringify(data, null, 2);
@@ -325,8 +352,8 @@ export const backupService = {
       return { valid: false, error: 'Arquivo inválido: versão não especificada' };
     }
 
-    if (data.version !== '1.0' && data.version !== '1.1') {
-      return { valid: false, error: `Versão incompatível: esperado 1.0 ou 1.1, recebido ${data.version}` };
+    if (!['1.0', '1.1', '1.2'].includes(data.version)) {
+      return { valid: false, error: `Versão incompatível: esperado 1.0, 1.1 ou 1.2, recebido ${data.version}` };
     }
 
     if (!Array.isArray(data.products)) {
@@ -345,9 +372,17 @@ export const backupService = {
       return { valid: false, error: 'Arquivo inválido: lançamentos não é um array' };
     }
 
-    if (!data.settings || typeof data.settings !== 'object') {
+    if (data.inspirations !== undefined && !Array.isArray(data.inspirations)) {
+      return { valid: false, error: 'Arquivo inválido: referências não é um array' };
+    }
+
+    if (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) {
       return { valid: false, error: 'Arquivo inválido: configurações não encontradas' };
     }
+
+    // cada registro, antes de qualquer coisa ser apagada
+    const problem = findRecordProblem(data);
+    if (problem) return { valid: false, error: problem };
 
     return { valid: true };
   },
@@ -368,85 +403,68 @@ export const backupService = {
     return filename;
   },
 
+  /**
+   * Troca todos os dados pelos do backup. Tudo é conferido antes, e a troca das cinco tabelas acontece numa
+   * única transação: se algo falhar, ou o app for fechado no meio, o banco continua exatamente como estava.
+   */
   async importData(jsonString: string): Promise<void> {
+    let data: any;
     try {
-      const data = JSON.parse(jsonString);
-      
-      const validation = await this.validateBackup(data);
-      if (!validation.valid) {
-        throw new Error(validation.error);
-      }
+      data = JSON.parse(jsonString);
+    } catch {
+      throw new Error('Arquivo JSON inválido ou corrompido');
+    }
 
-      // registros de outra conta (ou de antes do login) passam a ser da conta atual
-      for (const key of ['products', 'purchases', 'orders', 'transactions'] as const) {
-        if (Array.isArray(data[key])) data[key] = data[key].map(withoutCloudFields);
-      }
-      if (data.settings) data.settings = withoutCloudFields(data.settings);
+    const validation = await this.validateBackup(data);
+    if (!validation.valid) {
+      throw new Error(validation.error);
+    }
 
-      // Criar backup automático antes de importar
-      await this.createBackupBeforeImport();
+    // registros de outra conta (ou de antes do login) passam a ser da conta atual
+    const clean = <T extends object>(rows: T[]): T[] => rows.map(withoutCloudFields);
+    const products: Product[] = clean(data.products);
+    const purchases: Purchase[] = clean(data.purchases);
+    const orders: Order[] = clean(data.orders);
+    const transactions: Transaction[] | undefined = Array.isArray(data.transactions) ? clean(data.transactions) : undefined;
+    // backup antigo, sem referências: as referências deste aparelho ficam como estão
+    const inspirations: Reference[] | undefined = Array.isArray(data.inspirations) ? clean(data.inspirations) : undefined;
+    const settings: Settings = { ...withoutCloudFields(data.settings as Settings), id: SETTINGS_ID };
 
-      // Fazer backup dos dados atuais em memória para rollback
-      const [currentProducts, currentPurchases, currentOrders, currentSettings, currentTransactions] = await Promise.all([
-        productService.getAll(),
-        purchaseService.getAll(),
-        orderService.getAll(),
-        settingsService.get(),
-        transactionService.getAll()
-      ]);
+    // Criar backup automático antes de importar
+    await this.createBackupBeforeImport();
 
-      try {
-        if (data.products) {
-          await db.products.clear();
-          await db.products.bulkAdd(data.products);
-        }
-
-        if (data.purchases) {
-          await db.purchases.clear();
-          await db.purchases.bulkAdd(data.purchases);
-        }
-
-        if (data.orders) {
-          await db.orders.clear();
-          await db.orders.bulkAdd(data.orders);
-        }
-
-        if (data.settings) {
-          await db.settings.clear();
-          await db.settings.add({ ...data.settings, id: SETTINGS_ID });
-        }
-
-        await db.transactions.clear();
-        if (data.transactions) {
-          await db.transactions.bulkAdd(data.transactions);
-        } else {
-          // Backup anterior ao módulo financeiro (1.0): regenera os lançamentos a partir dos pedidos e compras importados
-          for (const order of data.orders ?? []) await syncOrderTransactions(order);
-          for (const purchase of data.purchases ?? []) await syncPurchaseTransactions(purchase);
-        }
-      } catch (error) {
-        // Rollback em caso de erro
-        console.error('Erro ao importar, fazendo rollback...', error);
-
+    try {
+      await db.transaction('rw', [db.products, db.purchases, db.orders, db.settings, db.transactions, db.inspirations, db.inspirationFiles], async () => {
         await db.products.clear();
         await db.purchases.clear();
         await db.orders.clear();
         await db.settings.clear();
         await db.transactions.clear();
 
-        if (currentProducts.length > 0) await db.products.bulkAdd(currentProducts);
-        if (currentPurchases.length > 0) await db.purchases.bulkAdd(currentPurchases);
-        if (currentOrders.length > 0) await db.orders.bulkAdd(currentOrders);
-        if (currentSettings) await db.settings.add(currentSettings);
-        if (currentTransactions.length > 0) await db.transactions.bulkAdd(currentTransactions);
+        await db.products.bulkAdd(products);
+        await db.purchases.bulkAdd(purchases);
+        await db.orders.bulkAdd(orders);
+        await db.settings.add(settings);
 
-        throw new Error('Erro ao importar dados. Backup anterior foi restaurado automaticamente.');
-      }
+        if (transactions) {
+          await db.transactions.bulkAdd(transactions);
+        } else {
+          // Backup anterior ao módulo financeiro (1.0): regenera os lançamentos a partir dos pedidos e compras importados
+          for (const order of orders) await syncOrderTransactions(order);
+          for (const purchase of purchases) await syncPurchaseTransactions(purchase);
+        }
+
+        if (inspirations) {
+          await db.inspirations.clear();
+          await db.inspirations.bulkAdd(inspirations);
+          // vídeos de referências que não existem mais
+          const keep = new Set(inspirations.map(r => r.id));
+          await db.inspirationFiles.filter(f => !keep.has(f.id)).delete();
+        }
+      });
     } catch (error) {
-      if (error instanceof SyntaxError) {
-        throw new Error('Arquivo JSON inválido ou corrompido');
-      }
-      throw error;
+      console.error('Erro ao importar; nada foi alterado.', error);
+      throw new Error('Erro ao importar dados. Nada foi alterado: seus dados continuam como estavam.');
     }
   },
 

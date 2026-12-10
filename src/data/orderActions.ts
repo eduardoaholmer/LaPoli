@@ -2,6 +2,7 @@ import { orderService } from './services';
 import type { HistoryEntry, Order, OrderStatus } from '../types';
 import { generateId } from '../types';
 import { formatCurrency } from '../calculations';
+import { orderReceived, paymentParts } from '../calculations/orders';
 import { isDoneStatus, returnOrderMaterials } from './stockUsage';
 
 /**
@@ -56,22 +57,47 @@ export const changeOrderStatus = async (order: Order, status: OrderStatus, extra
   await orderService.update(order.id, patch);
 };
 
-export type PaymentKind = 'sinal' | 'saldo';
+/** Sinal, saldo, ou tudo o que ainda falta receber do pedido (quitar o pedido inteiro). */
+export type PaymentKind = 'sinal' | 'saldo' | 'tudo';
 
-/** Registra o recebimento do sinal ou do saldo usando os campos e status de pagamento que já existem. */
+/**
+ * Registra o recebimento usando os campos e status de pagamento que já existem. Cada parcela tem a sua data:
+ * receber o saldo não marca o sinal. Para receber as duas, use "tudo".
+ */
 export const registerPayment = async (order: Order, kind: PaymentKind, method?: string): Promise<Partial<Order>> => {
   const now = new Date();
-  const patch: Partial<Order> =
-    kind === 'sinal'
-      ? { paymentStatus: 'sinal pago', signalPaymentDate: now }
-      : { paymentStatus: 'pago', finalPaymentDate: now, ...(order.signalPaymentDate ? {} : { signalPaymentDate: now }) };
+  const parts = paymentParts(order);
+  const paySignal = kind === 'sinal' || (kind === 'tudo' && !parts.signalPaid);
+  const payBalance = kind === 'saldo' || (kind === 'tudo' && !parts.balancePaid);
+  const signalPaid = parts.signalPaid || paySignal;
+  const balancePaid = parts.balancePaid || payBalance;
+
+  const patch: Partial<Order> = {
+    paymentStatus: signalPaid && balancePaid ? 'pago' : signalPaid ? 'sinal pago' : 'pendente',
+    ...(paySignal ? { signalPaymentDate: now } : {}),
+    ...(payBalance ? { finalPaymentDate: now } : {})
+  };
   if (method) patch.paymentMethod = method;
-  const value = kind === 'sinal' ? order.signalAmount : Math.max(0, order.agreedPrice - order.signalAmount);
-  patch.history = appendHistory(order, `${kind === 'sinal' ? 'Sinal' : 'Saldo'} de ${formatCurrency(value)} recebido${method ? ` (${method})` : ''}`);
+  const value = (paySignal ? parts.signal : 0) + (payBalance ? parts.balance : 0);
+  const what = paySignal && payBalance ? 'Pagamento' : paySignal ? 'Sinal' : 'Saldo';
+  patch.history = appendHistory(order, `${what} de ${formatCurrency(value)} recebido${method ? ` (${method})` : ''}`);
   await orderService.update(order.id, patch);
   return patch;
 };
 
-export const cancelOrder = async (order: Order): Promise<void> => {
-  await orderService.update(order.id, { status: 'Cancelado', history: appendHistory(order, 'Pedido cancelado') });
+/**
+ * Cancela o pedido. O que já foi recebido continua no caixa; se parte foi devolvida à cliente, `refund`
+ * vira um estorno separado (limitado ao que foi recebido).
+ */
+export const cancelOrder = async (order: Order, refund = 0): Promise<void> => {
+  const value = Math.min(Math.max(0, refund), orderReceived(order));
+  const patch: Partial<Order> = {
+    status: 'Cancelado',
+    history: appendHistory(order, value > 0 ? `Pedido cancelado · ${formatCurrency(value)} devolvido à cliente` : 'Pedido cancelado')
+  };
+  if (value > 0) {
+    patch.refundAmount = value;
+    patch.refundDate = new Date();
+  }
+  await orderService.update(order.id, patch);
 };

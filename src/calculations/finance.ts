@@ -108,11 +108,17 @@ export interface PeriodResultV2 {
   profit: number;
   margin: number; // % sobre a receita
   deliveredCount: number;
+  estimatedCount: number; // entregues sem fechamento: custo estimado pela receita da peça e pelos preços de hoje
 }
 
 const recognitionDate = (o: Order): Date => new Date(o.deliveryDate ?? o.date);
 
-/** Camada B — resultado do negócio: receita na entrega, custo pelo consumo da peça vendida. */
+/**
+ * Camada B — resultado do negócio: receita na entrega, custo pelo consumo da peça vendida.
+ * Pedido com fechamento usa os custos gravados nele (não mudam se a receita, as compras ou o valor da hora
+ * mudarem depois). Sem fechamento (pedidos antigos), o custo é estimado com os dados de hoje e contado em
+ * `estimatedCount`.
+ */
 export const calculatePeriodResult = (
   orders: Order[],
   products: Product[],
@@ -127,8 +133,16 @@ export const calculatePeriodResult = (
   let materialCost = 0;
   let otherCosts = 0;
   let laborCost = 0;
+  let estimatedCount = 0;
   delivered.forEach(o => {
     revenue += o.agreedPrice;
+    if (o.settlement) {
+      materialCost += o.settlement.materialCost;
+      otherCosts += o.settlement.extraCosts;
+      laborCost += o.settlement.laborCost;
+      return;
+    }
+    estimatedCount++;
     const product = products.find(p => p.id === o.productId);
     if (product) {
       const c = calculateProductCost(product, settings, purchases);
@@ -154,7 +168,8 @@ export const calculatePeriodResult = (
     opEx,
     profit,
     margin: revenue > 0 ? (profit / revenue) * 100 : 0,
-    deliveredCount: delivered.length
+    deliveredCount: delivered.length,
+    estimatedCount
   };
 };
 

@@ -15,7 +15,9 @@ import {
   Menu,
   ArrowLeftRight,
   CalendarClock,
-  Cloud
+  Cloud,
+  Sparkles,
+  MessageCircleQuestion
 } from 'lucide-react';
 import { SYNC_TEXT, syncLabel, useCloudUser, useSyncState } from '../data/cloudSession';
 import { settingsService } from '../data/services';
@@ -37,7 +39,9 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'orders', label: 'Pedidos', path: '/orders', icon: <ShoppingBag size={22} />, group: 'Dia a dia' },
   { id: 'products', label: 'Produtos', path: '/products', icon: <Package size={22} />, group: 'Dia a dia' },
   { id: 'stock', label: 'Estoque', path: '/stock', icon: <Layers size={22} />, group: 'Dia a dia' },
+  { id: 'croche', label: 'Crochê', path: '/croche', icon: <Sparkles size={22} />, group: 'Dia a dia' },
   { id: 'finance', label: 'Financeiro', path: '/financeiro', icon: <Wallet size={22} />, group: 'Dia a dia' },
+  { id: 'consultor', label: 'Consultor', path: '/consultor', icon: <MessageCircleQuestion size={22} />, group: 'Sistema' },
   { id: 'settings', label: 'Configurações', path: '/settings', icon: <SlidersHorizontal size={22} />, group: 'Sistema' }
 ];
 
@@ -104,6 +108,8 @@ export const SideNavigation: React.FC = () => {
 };
 
 const MORE_ITEMS = [
+  { to: '/consultor', label: 'Consultor', desc: 'Pergunte sobre pedidos, dinheiro, estoque e como usar', icon: <MessageCircleQuestion size={22} /> },
+  { to: '/croche', label: 'Crochê', desc: 'Receita passo a passo, glossário e referências', icon: <Sparkles size={22} /> },
   { to: '/financeiro', label: 'Financeiro', desc: 'Caixa e resultado do mês', icon: <Wallet size={22} /> },
   { to: '/financeiro/contas', label: 'A pagar e a receber', desc: 'Contas e saldos de clientes', icon: <CalendarClock size={22} /> },
   { to: '/financeiro/movimentacoes', label: 'Movimentações', desc: 'Todas as entradas e saídas', icon: <ArrowLeftRight size={22} /> },
@@ -161,6 +167,15 @@ const CRUMB_LABELS: Record<string, string> = {
   movimentacoes: 'Movimentações',
   contas: 'A pagar e a receber',
   settings: 'Configurações',
+  croche: 'Crochê',
+  receita: 'Receita',
+  etiqueta: 'Etiqueta',
+  glossario: 'Glossário',
+  referencias: 'Referências',
+  'contar-na-foto': 'Contar na foto',
+  consultor: 'Consultor',
+  pedido: 'Pedido',
+  produto: 'Produto',
   new: 'Novo',
   edit: 'Editar'
 };
@@ -214,6 +229,9 @@ export const Topbar: React.FC = () => {
           <span className="short">Neste aparelho</span>
         </span>
       )}
+      <Link className="btn btn-ghost btn-icon btn-sm topbar-ask" to="/consultor" aria-label="Consultor: pergunte ao app" title="Consultor: pergunte ao app">
+        <MessageCircleQuestion size={20} />
+      </Link>
       <DropdownMenu
         label="Criar novo"
         triggerClassName="btn btn-primary btn-sm"

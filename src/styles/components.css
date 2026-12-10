@@ -115,6 +115,7 @@
 .search { position: relative; flex: 1 1 240px; min-width: 0; }
 .search > svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--color-text-light); pointer-events: none; }
 .search .input { padding-left: 42px; }
+.field > .search { flex: none; } /* dentro de um campo (coluna), a base de 240px viraria altura */
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .form-grid .full { grid-column: 1 / -1; }
 @media (max-width: 767px) { .form-grid { grid-template-columns: minmax(0, 1fr); } .input, .select, .textarea { font-size: 16px; } }

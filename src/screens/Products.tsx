@@ -18,6 +18,7 @@ import { SkeletonGrid } from '../components/Skeleton';
 import { Card } from '../components/Card';
 import { notify } from '../utils/notify';
 import { useRowLink } from '../utils/rowLink';
+import { matchesSearch, parseSearch } from '../calculations/productSearch';
 import { storage } from '../utils/storage';
 
 const VIEW_KEY = 'lapoli_products_view';
@@ -73,12 +74,13 @@ export const ProductsScreen: React.FC = () => {
     [products, purchases, settings]
   );
 
+  // busca por frase: "amigurumi iniciante com menos de 100 g", "até 3 h", "até R$ 50 rosa"
+  const parsedSearch = useMemo(() => parseSearch(search, settings?.productCategories ?? []), [search, settings]);
   const filtered = rows.filter(({ product: p }) => {
     if (status === 'active' && !p.active) return false;
     if (status === 'archived' && p.active) return false;
     if (category !== 'all' && p.category !== category) return false;
-    const q = search.trim().toLowerCase();
-    return !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
+    return matchesSearch(p, parsedSearch);
   });
 
   const needAdjust = rows.filter(r => r.product.active && r.product.usualPrice > 0 && r.state !== 'ok').length;
@@ -186,7 +188,7 @@ export const ProductsScreen: React.FC = () => {
       <div className="toolbar">
         <div className="search">
           <Search size={18} />
-          <input className="input" type="search" placeholder="Buscar por nome" value={search} onChange={e => setSearch(e.target.value)} aria-label="Buscar produto por nome" />
+          <input className="input" type="search" placeholder="Buscar: “amigurumi iniciante até 100 g”, “até R$ 50”" value={search} onChange={e => setSearch(e.target.value)} aria-label="Buscar produto por nome ou por frase" />
         </div>
         <select className="select tb-select" value={status} onChange={e => setStatus(e.target.value as typeof status)} aria-label="Situação">
           <option value="active">Ativos</option>
@@ -203,6 +205,17 @@ export const ProductsScreen: React.FC = () => {
           ]}
         />
       </div>
+      {search.trim() && parsedSearch.filters.length > 0 && (
+        <p className="small muted mt-8" aria-live="polite">
+          Entendi:{' '}
+          {parsedSearch.filters.map(f => (
+            <span key={f.label} className="tag-soft">{f.label}</span>
+          ))}
+          {parsedSearch.terms.map(t => (
+            <span key={t} className="tag-soft">“{t}”</span>
+          ))}
+        </p>
+      )}
       <div className="mt-8">
         <Chips
           label="Categoria"

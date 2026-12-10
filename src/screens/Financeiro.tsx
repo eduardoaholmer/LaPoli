@@ -80,6 +80,13 @@ export const FinanceiroScreen: React.FC = () => {
   const series = cashSeries(transactions, settings, range);
   const receivable = forecastEntries(transactions, 'receita');
   const result = calculatePeriodResult(orders, products, purchases, transactions, settings, range);
+  // de onde vem o custo de cada linha: do fechamento do pedido ou, nos pedidos sem fechamento, de uma estimativa
+  const costSource = (settled: string, estimate: string): string => {
+    if (result.estimatedCount === 0) return settled;
+    const settledCount = result.deliveredCount - result.estimatedCount;
+    const est = `Estimado (${estimate}) em ${result.estimatedCount} ${result.estimatedCount > 1 ? 'pedidos' : 'pedido'} sem fechamento`;
+    return settledCount > 0 ? `${settled}; ${est.charAt(0).toLowerCase()}${est.slice(1)}` : est;
+  };
   const recent = transactions
     .filter(t => !!t.paymentDate)
     .sort((a, b) => new Date(b.paymentDate as Date).getTime() - new Date(a.paymentDate as Date).getTime())
@@ -228,11 +235,11 @@ export const FinanceiroScreen: React.FC = () => {
                   <td className="right num"><b>{formatCurrency(result.revenue)}</b></td>
                 </tr>
                 <tr>
-                  <td>(−) Materiais usados nas peças vendidas<div className="sub">Custo médio dos fios e insumos de cada peça</div></td>
+                  <td>(−) Materiais usados nas peças vendidas<div className="sub">{costSource('O material descontado no fechamento de cada pedido', 'custo médio de hoje dos fios e insumos da receita')}</div></td>
                   <td className="right num"><b>−{formatCurrency(result.materialCost)}</b></td>
                 </tr>
                 <tr>
-                  <td>(−) Embalagem e outros custos das peças<div className="sub">Estimativa cadastrada em cada produto</div></td>
+                  <td>(−) Embalagem e outros custos das peças<div className="sub">{costSource('Gastos extras anotados no pedido', 'outros custos cadastrados no produto')}</div></td>
                   <td className="right num"><b>−{formatCurrency(result.otherCosts)}</b></td>
                 </tr>
                 <tr className="calc">

@@ -158,6 +158,39 @@ describe('Regressão: comportamentos herdados de period.test.ts', () => {
   });
 });
 
+describe('lucro de mês encerrado não muda depois', () => {
+  const delivered = { ...order, status: 'Entregue', deliveryDate: new Date(2026, 9, 20) } as Order;
+  const settled = {
+    ...delivered,
+    settlement: { date: new Date(2026, 9, 18), materialCost: 12, hours: 4, laborCost: 80, extraCosts: 5, totalCost: 97, profit: 83 }
+  } as Order;
+  const lots = [purchaseFio, purchaseEnchimento, purchaseOlhos];
+
+  it('pedido com fechamento usa os custos gravados nele, iguais ao detalhe do pedido', () => {
+    const result = calculatePeriodResult([settled], [product], lots, [], settings, range);
+    expect(result.materialCost).toBe(12);
+    expect(result.otherCosts).toBe(5);
+    expect(result.laborCost).toBe(80);
+    expect(result.grossProfit).toBe(settled.settlement!.profit);
+    expect(result.estimatedCount).toBe(0);
+  });
+
+  it('aumentar o valor da hora, mudar a receita ou os preços de compra hoje não mexe no lucro já fechado', () => {
+    const before = calculatePeriodResult([settled], [product], lots, [], settings, range);
+    const pricier = lots.map(p => ({ ...p, unitCost: p.unitCost * 3 }));
+    const biggerRecipe = { ...product, estimatedTime: 20, materials: product.materials.map(m => ({ ...m, quantityUsed: m.quantityUsed * 2 })) } as Product;
+    const after = calculatePeriodResult([settled], [biggerRecipe], pricier, [], { ...settings, hourlyRate: 90 }, range);
+    expect(after.profit).toBe(before.profit);
+  });
+
+  it('pedido antigo sem fechamento usa a estimativa de hoje e é contado como estimado', () => {
+    const result = calculatePeriodResult([settled, { ...delivered, id: 'antigo' }], [product], lots, [], settings, range);
+    expect(result.deliveredCount).toBe(2);
+    expect(result.estimatedCount).toBe(1);
+    expect(result.laborCost).toBe(80 + 100); // fechado: 80; estimado: 5h × R$20
+  });
+});
+
 describe('groupByDue', () => {
   const today = new Date(2026, 9, 23, 15, 30);
   const open = (id: string, date: Date, over: Partial<Transaction> = {}) =>

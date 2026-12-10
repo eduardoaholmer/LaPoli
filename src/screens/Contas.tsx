@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Check, ExternalLink, MessageCircle } from 'lucide-react';
 import { orderService, purchaseService, transactionService } from '../data/services';
-import { registerPayment } from '../data/orderActions';
+import { registerPayment, type PaymentKind } from '../data/orderActions';
+import { paymentParts } from '../calculations/orders';
 import type { Order, Purchase } from '../types';
-import type { Transaction, TransactionType } from '../types/financial';
+import { isOrderOrigin, type Transaction, type TransactionType } from '../types/financial';
 import { groupByDue } from '../calculations/finance';
 import { formatCurrency, formatDate } from '../calculations';
 import { Button } from '../components/Button';
+import { Modal } from '../components/Modal';
 import { Tabs } from '../components/ui';
 import { EmptyState } from '../components/EmptyState';
 import { SkeletonGrid } from '../components/Skeleton';
@@ -27,6 +29,8 @@ export const ContasScreen: React.FC = () => {
   const [loaded, setLoaded] = useState(false);
   const [side, setSide] = useState<Side>('receber');
   const [busy, setBusy] = useState<string | null>(null);
+  // saldo de um pedido cujo sinal também está em aberto: pergunta quanto entrou de fato
+  const [choice, setChoice] = useState<{ t: Transaction; order: Order } | null>(null);
 
   const load = async () => {
     const [t, o, p] = await Promise.all([transactionService.getAll(), orderService.getAll(), purchaseService.getAll()]);
@@ -54,19 +58,28 @@ export const ContasScreen: React.FC = () => {
   const orderOf = (t: Transaction): Order | undefined => orders.find(o => o.id === t.originId);
 
   const originLink = (t: Transaction): string | null => {
-    if (t.origin === 'pedido_sinal' || t.origin === 'pedido_saldo') return `/orders/${t.originId}`;
+    if (isOrderOrigin(t.origin)) return `/orders/${t.originId}`;
     if (t.origin === 'compra') return `/stock/${encodeURIComponent(purchases.find(p => p.id === t.originId)?.material ?? '')}`;
     return null;
   };
 
   /** Pedidos são baixados no próprio pedido (a fonte da verdade); o resto, direto no lançamento. */
-  const settle = async (t: Transaction) => {
+  const settle = async (t: Transaction, kind?: PaymentKind) => {
+    if (!kind && (t.origin === 'pedido_sinal' || t.origin === 'pedido_saldo')) {
+      const order = orderOf(t);
+      // a outra parcela do mesmo pedido também está em aberto: baixa só esta, ou o pedido inteiro com o total à vista
+      if (order && order.status !== 'Cancelado') {
+        const parts = paymentParts(order);
+        if (t.origin === 'pedido_saldo' ? !parts.signalPaid : !parts.balancePaid) return setChoice({ t, order });
+      }
+    }
+    setChoice(null);
     setBusy(t.id);
     try {
       if (t.origin === 'pedido_sinal' || t.origin === 'pedido_saldo') {
         const order = orderOf(t);
         if (!order) throw new Error('Pedido de origem não encontrado.');
-        await registerPayment(order, t.origin === 'pedido_sinal' ? 'sinal' : 'saldo');
+        await registerPayment(order, kind ?? (t.origin === 'pedido_sinal' ? 'sinal' : 'saldo'));
       } else {
         await transactionService.update(t.id, { paymentDate: new Date() });
       }
@@ -185,6 +198,32 @@ export const ContasScreen: React.FC = () => {
           ))}
         </>
       )}
+
+      {choice && (() => {
+        const parts = paymentParts(choice.order);
+        const only = choice.t.origin === 'pedido_sinal' ? 'sinal' : 'saldo';
+        const other = only === 'sinal' ? 'saldo' : 'sinal';
+        const otherValue = only === 'sinal' ? parts.balance : parts.signal;
+        return (
+          <Modal
+            isOpen
+            onClose={() => setChoice(null)}
+            title={`Quanto ${choice.order.clientName.split(' ')[0]} pagou?`}
+            size="sm"
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => settle(choice.t, 'tudo')}>Pedido inteiro · {formatCurrency(parts.signal + parts.balance)}</Button>
+                <Button onClick={() => settle(choice.t, only)}>Só o {only} · {formatCurrency(choice.t.amount)}</Button>
+              </>
+            }
+          >
+            <p className="muted" style={{ lineHeight: 1.7, margin: 0 }}>
+              O {other} de <b>{formatCurrency(otherValue)}</b> deste pedido também está em aberto. Confirme só o {only} de{' '}
+              <b>{formatCurrency(choice.t.amount)}</b>, ou o pedido inteiro, de <b>{formatCurrency(parts.signal + parts.balance)}</b>. O valor escolhido entra no caixa hoje.
+            </p>
+          </Modal>
+        );
+      })()}
     </ScreenLayout>
   );
 };

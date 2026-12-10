@@ -264,6 +264,12 @@ export const ProductEditorScreen: React.FC = () => {
                 <Input label="Tamanho/dimensões" optional value={form.size ?? ''} onChange={e => set({ size: e.target.value })} placeholder="Ex.: 22 cm" fullWidth />
                 <Input label="Número da agulha" optional value={form.needleSize ?? ''} onChange={e => set({ needleSize: e.target.value })} placeholder="Ex.: 2,5 mm" fullWidth />
                 <Input label="Link da receita" optional value={form.recipeLink ?? ''} onChange={e => set({ recipeLink: e.target.value })} fullWidth />
+                <Select label="Nível" optional value={form.level ?? ''} onChange={e => set({ level: (e.target.value || undefined) as Product['level'] })} help="Ajuda a achar o produto pela busca (ex.: “amigurumi iniciante”)." fullWidth>
+                  <option value="">—</option>
+                  <option value="iniciante">Iniciante</option>
+                  <option value="intermediário">Intermediário</option>
+                  <option value="avançado">Avançado</option>
+                </Select>
                 <div className="full">
                   <TextArea label="Descrição" optional value={form.description ?? ''} onChange={e => set({ description: e.target.value })} placeholder="Como é a peça, para quem costuma ser, o que pode personalizar…" fullWidth />
                 </div>

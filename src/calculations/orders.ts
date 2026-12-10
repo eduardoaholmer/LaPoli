@@ -94,17 +94,30 @@ export const nextStepLabel = (next: OrderStatus): string =>
 export const dropStatusOfPhase = (phase: OrderPhase['id']): OrderStatus =>
   phase === 'orcamento' ? 'Orçamento enviado' : phase === 'producao' ? 'Em produção' : 'Aguardando entrega';
 
-// ---------- Pagamentos (derivados do status de pagamento que o pedido já tem) ----------
+// ---------- Pagamentos (sinal e saldo, cada um com a sua data de recebimento) ----------
+
+type PaymentFields = Pick<Order, 'agreedPrice' | 'signalAmount' | 'paymentStatus'> & Partial<Pick<Order, 'signalPaymentDate' | 'finalPaymentDate'>>;
+
+/**
+ * Sinal e saldo do pedido e se cada um já foi recebido. A data de cada parcela é o que vai para o caixa;
+ * o status de pagamento continua valendo para pedidos antigos, que não guardavam a data.
+ */
+export const paymentParts = (o: PaymentFields) => {
+  const signal = Math.min(Math.max(0, o.signalAmount), o.agreedPrice);
+  const balance = Math.max(0, o.agreedPrice - o.signalAmount);
+  const signalPaid = signal <= 0 || !!o.signalPaymentDate || o.paymentStatus === 'sinal pago' || o.paymentStatus === 'pago';
+  const balancePaid = balance <= 0 || !!o.finalPaymentDate || o.paymentStatus === 'pago';
+  return { signal, balance, signalPaid, balancePaid };
+};
 
 /** Quanto já foi recebido do cliente. */
-export const orderReceived = (o: Pick<Order, 'agreedPrice' | 'signalAmount' | 'paymentStatus'>): number => {
-  if (o.paymentStatus === 'pago') return o.agreedPrice;
-  if (o.paymentStatus === 'sinal pago') return Math.min(o.signalAmount, o.agreedPrice);
-  return 0;
+export const orderReceived = (o: PaymentFields): number => {
+  const p = paymentParts(o);
+  return (p.signalPaid ? p.signal : 0) + (p.balancePaid ? p.balance : 0);
 };
 
 /** Saldo a receber. Pedido cancelado não tem saldo. */
-export const orderPending = (o: Pick<Order, 'agreedPrice' | 'signalAmount' | 'paymentStatus' | 'status'>): number =>
+export const orderPending = (o: PaymentFields & Pick<Order, 'status'>): number =>
   o.status === 'Cancelado' ? 0 : Math.max(0, o.agreedPrice - orderReceived(o));
 
 const startOfDay = (d: Date | string): number => {

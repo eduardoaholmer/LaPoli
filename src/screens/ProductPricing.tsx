@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, Calculator, CheckCircle, Info, Pencil, Plus, SlidersHorizontal as Sliders } from 'lucide-react';
+import { AlertTriangle, Calculator, CheckCircle, Info, Palette, Pencil, Play, Plus, QrCode, ScrollText, SlidersHorizontal as Sliders } from 'lucide-react';
 import { YarnIcon as Yarn } from '../components/icons';
 import { orderService, productService, purchaseService, settingsService } from '../data/services';
 import type { Order, Product, Purchase, Settings } from '../types';
@@ -15,6 +15,9 @@ import { ProductArt } from '../components/ProductArt';
 import { ScreenLayout } from '../components/ScreenLayout';
 import { SkeletonGrid } from '../components/Skeleton';
 import { Badge } from '../components/Badge';
+import { YarnPlanner } from '../components/YarnPlanner';
+import { ColorSimulator } from '../components/ColorSimulator';
+import { parsePattern } from '../calculations/pattern';
 
 const fmtNum = (n: number, d = 1) => n.toLocaleString('pt-BR', { maximumFractionDigits: d });
 
@@ -37,6 +40,7 @@ export const ProductPricingScreen: React.FC = () => {
   const [price, setPrice] = useState(0);
   const [hours, setHours] = useState(0);
   const [rate, setRate] = useState(0);
+  const [colorsOpen, setColorsOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -67,6 +71,7 @@ export const ProductPricingScreen: React.FC = () => {
   const groups = useMemo(() => groupMaterials(purchases), [purchases]);
   // pedidos de qualquer produto reservam material: o mesmo fio entra em várias receitas
   const reserved = useMemo(() => reservedByOrders(allProducts, orders), [allProducts, orders]);
+  const recipe = useMemo(() => parsePattern(product?.pattern ?? ''), [product?.pattern]);
 
   if (product === undefined || !settings) {
     return (
@@ -224,6 +229,8 @@ export const ProductPricingScreen: React.FC = () => {
             )}
           </div>
 
+          <YarnPlanner product={product} groups={groups} reserved={reserved} />
+
           <div className="card sand flat pad-sm formula">
             <b>
               <Info size={16} /> Margem é quanto sobra de cada R$ 100 vendidos.
@@ -236,6 +243,45 @@ export const ProductPricingScreen: React.FC = () => {
 
         <div className="stack">
           <ProductArt product={product} size="wide" placeholderNote />
+
+          <div className="card">
+            <div className="card-head">
+              <h2>
+                <ScrollText size={20} /> Receita e crochê
+              </h2>
+            </div>
+            <p className="small muted" style={{ marginTop: 0 }}>
+              {recipe.steps.length ? `${recipe.rows} carreiras${product.patternSource ? ` · ${product.patternSource}` : ''}` : 'Cole a receita, abra o PDF ou fotografe a página: o modo crochê mostra uma carreira por vez.'}
+            </p>
+            <div className="stack-sm">
+              {recipe.steps.length > 0 && (
+                <Link className="btn btn-primary" to={`/croche/produto/${product.id}`}>
+                  <Play size={18} /> Modo crochê
+                </Link>
+              )}
+              <Link className="btn btn-secondary" to={`/products/${product.id}/receita`}>
+                <ScrollText size={18} /> {recipe.steps.length ? 'Ver ou editar a receita' : 'Adicionar receita'}
+              </Link>
+              <div className="row-wrap">
+                <button type="button" className="link-btn" onClick={() => setColorsOpen(true)}>
+                  <Palette size={14} /> Simular cores
+                </button>
+                <Link className="link-btn" to={`/products/${product.id}/etiqueta`}>
+                  <QrCode size={14} /> Etiqueta com QR Code
+                </Link>
+              </div>
+            </div>
+          </div>
+          <ColorSimulator
+            product={product}
+            groups={groups}
+            isOpen={colorsOpen}
+            onClose={() => setColorsOpen(false)}
+            onSave={async colorScheme => {
+              await productService.update(product.id, { colorScheme });
+              setProduct({ ...product, colorScheme });
+            }}
+          />
 
           <div className="card">
             <div className="card-head">
